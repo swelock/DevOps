@@ -6,13 +6,14 @@ source ci/images.env
 : "${REGISTRY_PASSWORD:?Set the environment secret REGISTRY_PASSWORD}"
 [[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ ]]
 registry=registry.campus.test:5000
-ca="/etc/docker/certs.d/$registry/ca.crt"
-candidate="$(realpath -e "$1")"
+ca_target="/etc/docker/certs.d/$registry/ca.crt"
+ca="${REGISTRY_CA_FILE:-$ca_target}"
+candidate="$(cd "$1" && pwd -P)"
 name="campus-publish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 test -r "$ca"
 
 docker run --detach --privileged --network campus-registry --name "$name" \
-    --mount "type=bind,source=$ca,target=$ca,readonly" \
+    --mount "type=bind,source=$ca,target=$ca_target,readonly" \
     --mount "type=bind,source=$candidate,target=/candidate,readonly" \
     --entrypoint dockerd "$DIND_IMAGE" --host=unix:///var/run/docker.sock \
     --bridge=none --iptables=false --ip6tables=false

@@ -53,8 +53,7 @@ jobs:
       - name: Security and dependency audit
         run: bash ci/dind.sh run security
       - name: Container acceptance (Linux and PostgreSQL)
-        shell: bash
-        run: bash ci/dind.sh run containers 2>&1 | tee reports/container-check.log
+        run: bash ci/dind.sh run containers
       - name: Build image with commit SHA
         run: bash ci/dind.sh run build
       - name: Scan built image

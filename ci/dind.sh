@@ -6,7 +6,8 @@ source ci/images.env
 workspace="$(pwd -P)"
 : "${CI_CACHE_DIR:?Set CI_CACHE_DIR to a directory outside the checkout}"
 : "${CI_DIND_NAME:?Set CI_DIND_NAME to a unique container name}"
-CI_CACHE_DIR="$(realpath -m "$CI_CACHE_DIR")"
+mkdir -p "$CI_CACHE_DIR"
+CI_CACHE_DIR="$(cd "$CI_CACHE_DIR" && pwd -P)"
 case "$CI_CACHE_DIR/" in
     "$workspace/"*) echo "Use a cache directory outside the checkout" >&2; exit 2 ;;
 esac
@@ -18,17 +19,31 @@ docker_in_dind() {
 
 case "${1:-}" in
     start)
-        docker run --detach --privileged --name "$CI_DIND_NAME" \
+        docker run --detach --privileged --cgroupns private --name "$CI_DIND_NAME" \
             --mount "type=bind,source=$workspace,target=/workspace" \
             --mount "type=bind,source=$CI_CACHE_DIR,target=/ci-cache" \
-            --entrypoint dockerd "$DIND_IMAGE" --host=unix:///var/run/docker.sock
+            --entrypoint /bin/sh "$DIND_IMAGE" -ec '
+                # Delegate the private cgroup to nested containers with CPU and memory limits.
+                if [ -f /sys/fs/cgroup/cgroup.controllers ]; then
+                    cd /sys/fs/cgroup
+                    mkdir dind-init
+                    printf "%s\n" "$$" > dind-init/cgroup.procs
+                    read -r controllers < cgroup.controllers
+                    set --
+                    for controller in $controllers; do
+                        set -- "$@" "+$controller"
+                    done
+                    printf "%s " "$@" > cgroup.subtree_control
+                fi
+                exec dockerd --host=unix:///var/run/docker.sock
+            '
         for ((attempt=1; attempt<=60; attempt++)); do
+            sleep 1
             if docker_in_dind info >/dev/null 2>&1; then
                 docker_in_dind build --build-arg "DIND_IMAGE=$DIND_IMAGE" \
                     -t campus-ci-checks -f /workspace/ci/Dockerfile /workspace/ci
                 exit 0
             fi
-            sleep 1
         done
         docker logs "$CI_DIND_NAME" >&2
         exit 1

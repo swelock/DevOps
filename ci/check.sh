@@ -90,7 +90,7 @@ PY
             --format json --output reports/pip-audit.json
         ;;
     containers)
-        make container-check
+        make container-check 2>&1 | tee reports/container-check.log
         ;;
     build)
         docker build --build-arg "APP_REVISION=$sha" --tag "$image" .

@@ -8,6 +8,7 @@ COPY requirements.txt requirements-lock.txt ./
 RUN apk add --no-cache krb5-libs=1.22.3-r0 \
     && python -m pip install --no-cache-dir --upgrade pip==26.3 \
     && python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
+    && python -m pip uninstall --yes pip \
     && addgroup -g 10001 campus \
     && adduser -D -H -u 10001 -G campus -s /sbin/nologin campus
 COPY campus ./campus
