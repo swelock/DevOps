@@ -1,0 +1,27 @@
+# Default owner of the archived repository. Grant team reviewers write access
+# and add their real GitHub handles here before requiring code owner approval.
+/.github/ @swelock
+/ci/ @swelock
+/tests/ @swelock
+/scripts/ @swelock
+/deploy/ @swelock
+/migrations/ @swelock
+/container/ @swelock
+/Makefile @swelock
+/pyproject.toml @swelock
+/requirements*.txt @swelock
+/Dockerfile @swelock
+/compose.yaml @swelock
+/.dockerignore @swelock
+/.gitignore @swelock
+/.gitleaks* @swelock
+/.trivy* @swelock
+/conftest.py @swelock
+/pytest.ini @swelock
+/setup.cfg @swelock
+/tox.ini @swelock
+/.ruff.toml @swelock
+/ruff.toml @swelock
+/.bandit @swelock
+/.coveragerc @swelock
+/.gitattributes @swelock

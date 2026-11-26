@@ -1,0 +1,24 @@
+services:
+  registry:
+    image: registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+    restart: unless-stopped
+    networks:
+      default:
+        aliases: [registry.campus.test]
+    ports:
+      - "127.0.0.1:5000:5000"
+    environment:
+      REGISTRY_HTTP_TLS_CERTIFICATE: /certs/domain.crt
+      REGISTRY_HTTP_TLS_KEY: /certs/domain.key
+      REGISTRY_AUTH: htpasswd
+      REGISTRY_AUTH_HTPASSWD_REALM: Campus Registry
+      REGISTRY_AUTH_HTPASSWD_PATH: /auth/htpasswd
+    volumes:
+      - registry-data:/var/lib/registry
+      - /etc/campus-registry/certs:/certs:ro
+      - /etc/campus-registry/auth:/auth:ro
+volumes:
+  registry-data:
+networks:
+  default:
+    name: campus-registry

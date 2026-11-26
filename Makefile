@@ -2,7 +2,7 @@ PYTHON ?= python3
 VENV = .venv/bin/python
 FILE ?=
 
-.PHONY: setup run test test-raw quality format migrate backup restore mutation-check deploy-check verify up down container-check postgres-check container-env container-policy container-backup container-restore
+.PHONY: setup run test test-raw style sast quality format migrate backup restore mutation-check deploy-check verify up down container-check postgres-check container-env container-policy container-backup container-restore
 setup:
 	$(PYTHON) -m venv .venv
 	$(VENV) -m pip install -r requirements-dev.txt
@@ -14,11 +14,13 @@ test:
 	$(VENV) -m pytest -q --explain --junitxml=reports/tests.xml --cov=campus --cov-branch --cov-report=term-missing --cov-report=xml:reports/coverage.xml --cov-report=html:reports/htmlcov --cov-fail-under=80
 test-raw:
 	$(VENV) -m pytest -v
-quality:
-	mkdir -p reports
+style:
 	$(VENV) -m ruff check .
 	$(VENV) -m ruff format --check .
+sast:
+	mkdir -p reports
 	$(VENV) -m bandit -r campus scripts migrations container run.py -f json -o reports/bandit.json
+quality: style sast
 format:
 	$(VENV) -m ruff format .
 migrate:

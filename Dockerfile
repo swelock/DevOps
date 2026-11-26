@@ -1,13 +1,15 @@
-FROM python:3.12.12-slim@sha256:f3fa41d74a768c2fce8016b98c191ae8c1bacd8f1152870a3f9f87d350920b7c
+FROM python:3.12.16-alpine3.24@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DATABASE_ENGINE=postgresql
 WORKDIR /app
 COPY requirements.txt requirements-lock.txt ./
-RUN pip install --no-cache-dir -r requirements.txt \
-    && groupadd --gid 10001 campus \
-    && useradd --uid 10001 --gid campus --no-create-home --shell /usr/sbin/nologin campus
+RUN apk add --no-cache krb5-libs=1.22.3-r0 \
+    && python -m pip install --no-cache-dir --upgrade pip==26.3 \
+    && python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
+    && addgroup -g 10001 campus \
+    && adduser -D -H -u 10001 -G campus -s /sbin/nologin campus
 COPY campus ./campus
 COPY migrations ./migrations
 COPY deploy/postgresql/schema.sql ./deploy/postgresql/schema.sql

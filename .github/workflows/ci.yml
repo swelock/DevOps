@@ -1,0 +1,120 @@
+name: CI
+on:
+  push:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_id || 'current' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  verify:
+    name: DinD gates
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CI_DIND_NAME: campus-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set DinD cache directory
+        run: printf 'CI_CACHE_DIR=%s/campus-ci\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - name: Cache Python downloads
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/campus-ci/pip
+          key: pip-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements*.txt', 'ci/Dockerfile', 'ci/check.sh') }}
+
+      - name: Start isolated DinD
+        run: bash ci/dind.sh start
+      - name: Search for secrets in source and new commits
+        run: bash ci/dind.sh run secrets "$BASE_SHA"
+      - name: Install dependencies
+        run: bash ci/dind.sh run setup
+      - name: Style
+        run: bash ci/dind.sh run style
+      - name: Tests and mutation checks
+        run: bash ci/dind.sh run tests
+      - name: Migrations
+        run: bash ci/dind.sh run migrations
+      - name: Backup and restore
+        run: bash ci/dind.sh run backup
+      - name: Security and dependency audit
+        run: bash ci/dind.sh run security
+      - name: Container acceptance (Linux and PostgreSQL)
+        shell: bash
+        run: bash ci/dind.sh run containers 2>&1 | tee reports/container-check.log
+      - name: Build image with commit SHA
+        run: bash ci/dind.sh run build
+      - name: Scan built image
+        run: bash ci/dind.sh run scan-image
+
+      - name: Export verified release image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: bash ci/dind.sh run export
+      - name: Upload verified release image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: campus-image-${{ github.sha }}
+          path: reports/candidate/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+          overwrite: true
+
+      - name: Upload test and analyzer reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: reports-${{ github.run_attempt }}
+          path: |
+            reports/*.xml
+            reports/*.json
+            reports/*.log
+            reports/htmlcov/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Remove isolated DinD
+        if: always()
+        run: bash ci/dind.sh stop
+
+  publish:
+    name: Publish to local registry
+    needs: verify
+    if: needs.verify.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, campus-registry]
+    environment: campus-registry
+    timeout-minutes: 15
+    steps:
+      - name: Checkout reviewed publication script
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Download image from this successful run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: campus-image-${{ github.sha }}
+          path: ${{ runner.temp }}/campus-image-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Check and push the verified image
+        env:
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: bash ci/publish.sh "$RUNNER_TEMP/campus-image-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - name: Remove staged image
+        if: always()
+        run: |
+          directory="$RUNNER_TEMP/campus-image-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          rm -f -- "$directory/campus.tar.gz" "$directory/sha256sum.txt"
