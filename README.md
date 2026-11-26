@@ -141,7 +141,9 @@ HTTP: `http://172.16.114.10:8080`; прямые порты приложения 
 
 ## Непрерывная интеграция (ЛР5)
 
-GitHub Actions запускает обязательные проверки в Docker-in-Docker для push и PR.
+Workflow GitHub Actions настроен на push и PR. Локально тот же набор проверок
+запускается командой `make ci-verify CI_BASE=feature/lr4-container` в отдельном
+Docker-in-Docker из чистой копии текущего коммита.
 Образ с полным SHA публикуется в локальный Docker Registry после успешного прогона
 коммита в `main`.
 

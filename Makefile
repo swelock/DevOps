@@ -2,7 +2,7 @@ PYTHON ?= python3
 VENV = .venv/bin/python
 FILE ?=
 
-.PHONY: setup run test test-raw style sast quality format migrate backup restore mutation-check deploy-check verify up down container-check postgres-check container-env container-policy container-backup container-restore
+.PHONY: setup run test test-raw style sast quality format migrate backup restore mutation-check deploy-check verify ci-verify up down container-check postgres-check container-env container-policy container-backup container-restore
 setup:
 	$(PYTHON) -m venv .venv
 	$(VENV) -m pip install -r requirements-dev.txt
@@ -43,6 +43,9 @@ verify:
 	$(MAKE) mutation-check
 	$(MAKE) deploy-check
 	git diff --check
+CI_BASE ?= origin/develop
+ci-verify:
+	bash ci/local.sh "$(CI_BASE)"
 CONTAINER_ENV ?= .env.container
 container-env:
 	CONTAINER_ENV=$(CONTAINER_ENV) $(PYTHON) -m scripts.container_env

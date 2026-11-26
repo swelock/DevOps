@@ -60,7 +60,12 @@ case "${1:-}" in
         ;;
     stop)
         if docker container inspect "$CI_DIND_NAME" >/dev/null 2>&1; then
-            docker exec "$CI_DIND_NAME" chmod -R a+rX /ci-cache/pip || true
+            if [[ "$(docker inspect --format '{{.State.Running}}' "$CI_DIND_NAME")" == "true" ]]; then
+                if [[ -n "${CI_LOCAL_OWNER:-}" ]]; then
+                    docker exec "$CI_DIND_NAME" chown -R "$CI_LOCAL_OWNER" /workspace /ci-cache
+                fi
+                docker exec "$CI_DIND_NAME" chmod -R a+rX /ci-cache/pip || true
+            fi
             docker rm --force --volumes "$CI_DIND_NAME" >/dev/null
         fi
         ;;

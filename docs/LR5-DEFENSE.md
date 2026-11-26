@@ -6,7 +6,7 @@
 
 ## Как устроен CI
 
-GitHub Actions использует существующий GitHub-репозиторий проекта. Workflow запускается для push и PR. Удаление ветки пропускается. Для PR проверяется подготовленный GitHub результат слияния, для push — отправленный коммит. Доступ к публикации получает отдельная задача только для успешного push в `main`.
+Workflow GitHub Actions настроен на push и PR. Удаление ветки пропускается. Для PR проверяется подготовленный GitHub результат слияния, для push — отправленный коммит. Доступ к публикации получает отдельная задача только для успешного push в `main`. Подключение публичного репозитория и защита его веток отложены по решению команды. На локальном стенде используется тот же DinD, тот же цикл проверок и тот же скрипт публикации.
 
 Linux-раннер GitHub запускает отдельный привилегированный DinD на один прогон. Все команды проверки запускаются в контейнерах его внутреннего Docker. Клиенты используют Unix-сокет внутреннего демона. Для контейнерной приёмки проверяющий контейнер видит loopback внутреннего Docker, куда Compose публикует временный HTTP-порт. У проверок PR нет учётных данных Registry. GitHub возвращает отчёты и управляет кэшем снаружи DinD.
 
@@ -22,7 +22,7 @@ Linux-раннер GitHub запускает отдельный привилег
 | Сборка и сканирование | Тот же Dockerfile, тег `campus:<полный SHA>` и OCI-метка ревизии. Trivy сохраняет JSON и блокирует выпуск при HIGH/CRITICAL. |
 | Публикация | После зелёного прогона `main` проверенный архив передаётся публикации в том же запуске. Публикатор в отдельном DinD проверяет SHA256 и OCI-метку и отправляет этот образ в локальный Registry. |
 
-Для приёмки обновлены pytest до 9.0.3 и Werkzeug до 3.1.9, базовый образ до Python 3.12.16 на Alpine 3.24, установщик pip до 26.3 и python-dotenv до 1.2.2. В Dockerfile дополнительно закреплён исправленный пакет Alpine krb5-libs 1.22.3-r0. Доступность пакета и колёс Python для AMD64 и ARM64 подтверждена по официальным источникам. Для локального набора тестов теперь требуется Python 3.10+.
+Для приёмки обновлены pytest до 9.0.3, Werkzeug до 3.1.9 и python-dotenv до 1.2.2. Образ использует Python 3.12.16 на Alpine 3.24 и закреплённый krb5-libs 1.22.3-r0. pip 26.3 устанавливает зависимости и удаляется в том же слое, поскольку приложению при запуске pip не требуется. Для локальных тестов нужен Python 3.10+.
 
 [Исправление pytest](https://github.com/pytest-dev/pytest/releases/tag/9.0.3) · [Исправление Werkzeug](https://github.com/pallets/werkzeug/security/advisories/GHSA-g6x2-hccm-hh4m)
 
@@ -37,7 +37,36 @@ Linux-раннер GitHub запускает отдельный привилег
 
 [Rulesets GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) · [GitHub environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
 
-## Локальный Registry и раннер публикации
+## Локальный Registry на текущем стенде
+
+На Mac Registry работает в Docker Desktop в проекте Compose `campus-lr5-local`.
+Он доступен через HTTPS только на loopback порта `5500`. Конфигурация,
+сертификат, bcrypt-файл и локальный пароль лежат в
+`~/.local/share/campus-lr5-registry` с закрытыми правами. Данные хранятся в
+именованном томе `campus-lr5-local_registry-data`.
+
+Из корня `Project_DevOps` можно запустить Registry и публикацию проверенного
+коммита следующими командами.
+
+```bash
+state="$HOME/.local/share/campus-lr5-registry"
+REGISTRY_CONFIG_DIR="$state" REGISTRY_LOCAL_PORT=5500 \
+  docker compose -p campus-lr5-local -f ci/registry/compose.yaml up -d --wait
+REGISTRY_CA_FILE="$state/certs/domain.crt" REGISTRY_USERNAME=campus-ci \
+  REGISTRY_PASSWORD="$(cat "$state/password")" \
+  bash ci/local.sh feature/lr4-container --publish
+```
+
+Для показа тегов на месте используйте TLS и интерактивный ввод пароля.
+
+```bash
+curl --fail --user campus-ci \
+  --resolve registry.campus.test:5500:127.0.0.1 \
+  --cacert "$HOME/.local/share/campus-lr5-registry/certs/domain.crt" \
+  https://registry.campus.test:5500/v2/campus/tags/list
+```
+
+## Раннер публикации для GitHub
 
 Registry и Linux x64 self-hosted runner размещаются на одной отдельной ВМ с Docker Engine и Compose v2. Зарегистрировать раннер с меткой `campus-registry`. Пользователю раннера нужен доступ к Docker. Для репозитория с недоверенными авторами ограничьте группу раннеров доверенным workflow `.github/workflows/ci.yml@refs/heads/main`, если это поддерживается. Иначе используйте изолированную временную ВМ для контролируемой демонстрации в закрытом репозитории команды. Ограничение environment защищает секреты публикации. Доступ посторонних workflow к самому self-hosted runner регулируется отдельно.
 
@@ -65,22 +94,14 @@ curl --fail --user campus-ci \
 
 [Документация Distribution](https://distribution.github.io/distribution/about/deploying/)
 
-## Запуск тех же проверок на Linux
+## Запуск тех же проверок локально
 
-Для запуска из свежего checkout коммита с изменениями ЛР5 нужны Docker, Bash и Git. Укажите базу сравнения для проверки новых коммитов, например `origin/develop`.
+Нужны Docker с Linux-контейнерами, Bash и Git. Сценарий берёт текущий коммит HEAD
+и запускает его чистую копию во временной папке. Рабочий `.env` и данные
+проекта в неё не попадают. Укажите базу сравнения для проверки новых коммитов.
 
 ```bash
-(
-  set -e
-  export CI_DIND_NAME="campus-ci-local-$$"
-  export CI_CACHE_DIR="$(mktemp -d)"
-  trap 'bash ci/dind.sh stop' EXIT
-  bash ci/dind.sh start
-  bash ci/dind.sh run secrets "$(git merge-base HEAD origin/develop)"
-  for stage in setup style tests migrations backup security containers build scan-image; do
-    bash ci/dind.sh run "$stage"
-  done
-)
+make ci-verify CI_BASE=feature/lr4-container
 ```
 
 `make verify` и `make container-check` остаются штатными локальными командами предыдущих работ. CI вызывает те же цели Makefile и добавляет сканирование. Совпадающие команды позволяют воспроизвести на рабочей машине тот же дефект, который остановит слияние или публикацию.
@@ -109,9 +130,12 @@ curl --fail --user campus-ci \
 3. Для отдельной пробы Gitleaks отмените дефектный коммит командой `git revert` во временном репозитории. Создайте синтетический маркер по примеру выше, отправьте коммит и сохраните ссылку на отказ и отредактированный отчёт. Значение маркера в отчёте должно быть скрыто.
 4. Защиту веток покажите в рабочем репозитории. Откройте демонстрационный PR с удалением теста, отключением анализатора или снижением порога. Сохраните вывод обязательного согласования и состояние заблокированного слияния. Закройте PR без слияния.
 
-Пункты выше описывают сценарий проверки на подключённом стенде. Фактические запуски на GitHub, теги и настройки защиты нужно подтвердить в интерфейсе репозитория и Registry.
+Пункты выше описывают сценарий проверки GitHub после подключения. До этого для
+защиты на локальном стенде используются отчёты DinD, Registry и временные
+ветки с контрольными отказами. В GitHub предстоит подтвердить обязательное
+согласование и блокировку слияния.
 
-## Проверено при подготовке 26.11.2026
+## Результаты исходного архива до исправлений
 
 - Прошли actionlint 1.7.12, ShellCheck 0.11.0, Ruff lint/format, Bandit и `git diff --check`. Статически проверены порядок этапов, условие публикации и пять негативных проб политики ЛР4.
 - На новой SQLite дважды применены миграции. Конечная ревизия — `003`.
