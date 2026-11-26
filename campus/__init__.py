@@ -92,6 +92,7 @@ def create_app(config=None):
         DATABASE_NAME=os.environ.get("DATABASE_NAME", ""),
         DATABASE_USER=os.environ.get("DATABASE_USER", ""),
         DATABASE_PASSWORD=os.environ.get("DATABASE_PASSWORD", ""),
+        INSTANCE_ID=os.environ.get("INSTANCE_ID", "local"),
         MAX_CONTENT_LENGTH=16 * 1024,
         SECRET_KEY=os.environ.get("SECRET_KEY", ""),
         SESSION_COOKIE_HTTPONLY=True,
@@ -233,6 +234,7 @@ def create_app(config=None):
 
     @app.after_request
     def log_response(response):
+        response.headers["X-Instance-ID"] = app.config["INSTANCE_ID"]
         app.logger.info("HTTP %s %s status=%s", request.method, request.path, response.status_code)
         if request.endpoint in (
             "index",

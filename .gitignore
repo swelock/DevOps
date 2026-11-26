@@ -18,3 +18,4 @@ deploy/secrets/
 *.pem
 reports/
 backups/
+.env.container

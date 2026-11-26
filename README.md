@@ -13,7 +13,8 @@
 
 Flask, HTML/CSS/JavaScript без сборщика, SQLite для разработки и PostgreSQL
 для Linux-стенда. На сервере приложение работает через Gunicorn под управлением
-systemd. Основной стенд работает без контейнеров; Docker Compose доступен для локального запуска.
+systemd. Стенд ЛР2/3 работает без контейнеров; ЛР4 запускается отдельно на Linux-ВМ
+через Docker Compose: PostgreSQL, две реплики приложения и Nginx.
 
 ## Локальный запуск
 
@@ -91,7 +92,9 @@ HTTPS на текущем стенде не настроен. Стенд рас�
 - `make mutation-check` — четыре контрольные поломки во временной копии.
 - `make verify` — последовательно quality, test, mutation-check, deploy-check, diff.
 - `make format` — исправление форматирования, после него нужен `make verify`.
-- `make up`, `make down`, `make container-check` — локальный контейнер и проверка /health.
+- `make container-check` — полная изолированная приёмка контейнеров на Linux.
+- `make up` — приёмка, затем сборка/запуск рабочего Compose; `make down` сохраняет том.
+- `make container-env`, `make container-backup`, `make container-restore FILE=...` — секреты и копии.
 - `make postgres-check` — реальные проверки на временных PostgreSQL БД на DB VM от postgres.
 
 `make verify` не изменяет рабочую БД. Тесты создают временные файлы SQLite;
@@ -101,11 +104,14 @@ JUnit: `reports/tests.xml`; покрытие: `reports/coverage.xml` и `reports
 SAST: `reports/bandit.json`; мутации: `reports/mutations.json`. Отчёты, копии и БД исключены из Git.
 Порядок миграций и восстановления: [OPERATIONS.md](docs/OPERATIONS.md).
 
-Для контейнера сначала выполняется `make setup`, затем `make up` и
-`make container-check`. Пользователь создаётся командой
-`docker compose exec app flask --app campus create-user operator`.
-Если порт 8000 занят, используется `CONTAINER_PORT=8013 make up`.
-Данные находятся в именованном томе; `make down` сохраняет его.
+Для ЛР4 на **Linux-ВМ** выполните `make container-env` и `sudo make up`.
+HTTP: `http://172.16.114.10:8080`; прямые порты приложения и БД не публикуются.
+Пользователь создаётся интерактивно:
+`sudo docker compose --env-file .env.container exec app1 flask --app campus create-user operator`.
+На подготовленной ВМ сохранён пользователь `operator` с прежним паролем старого стенда.
+Файл `.env.container` содержит случайные секреты, исключён из Git и образа.
+Инструкция защиты, лимиты, backup/restore и ограничения масштабирования:
+[ЛР4](docs/LR4-DEFENSE.md). Итог фактических прогонов — [верификация](docs/VERIFICATION.md).
 
 ### Запуск в VS Code
 

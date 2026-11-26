@@ -2,7 +2,7 @@ PYTHON ?= python3
 VENV = .venv/bin/python
 FILE ?=
 
-.PHONY: setup run test test-raw quality format migrate backup restore mutation-check deploy-check verify up down container-check postgres-check
+.PHONY: setup run test test-raw quality format migrate backup restore mutation-check deploy-check verify up down container-check postgres-check container-env container-policy container-backup container-restore
 setup:
 	$(PYTHON) -m venv .venv
 	$(VENV) -m pip install -r requirements-dev.txt
@@ -18,7 +18,7 @@ quality:
 	mkdir -p reports
 	$(VENV) -m ruff check .
 	$(VENV) -m ruff format --check .
-	$(VENV) -m bandit -r campus scripts migrations run.py -f json -o reports/bandit.json
+	$(VENV) -m bandit -r campus scripts migrations container run.py -f json -o reports/bandit.json
 format:
 	$(VENV) -m ruff format .
 migrate:
@@ -41,10 +41,23 @@ verify:
 	$(MAKE) mutation-check
 	$(MAKE) deploy-check
 	git diff --check
-up:
-	docker compose up --build -d --wait
+CONTAINER_ENV ?= .env.container
+container-env:
+	CONTAINER_ENV=$(CONTAINER_ENV) $(PYTHON) -m scripts.container_env
+up: container-check
+	$(MAKE) container-env
+	docker compose --env-file $(CONTAINER_ENV) build app1
+	docker compose --env-file $(CONTAINER_ENV) up --no-build -d --wait
+# down deliberately preserves all working data volumes.
 down:
-	docker compose down
+	docker compose --env-file $(CONTAINER_ENV) down
 container-check:
-	docker compose config --quiet
-	docker compose exec -T app python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=5)'
+	$(PYTHON) -m scripts.check_container
+container-policy:
+	$(PYTHON) -m scripts.check_container --policy-only
+container-backup:
+	CONTAINER_ENV=$(CONTAINER_ENV) $(PYTHON) -m scripts.container_backup backup $(if $(FILE),--file "$(FILE)",)
+
+PROJECT ?= campus-restored
+container-restore: container-check
+	CONTAINER_ENV=$(CONTAINER_ENV) $(PYTHON) -m scripts.container_backup restore --project $(PROJECT) $(if $(FILE),--file "$(FILE)",)
