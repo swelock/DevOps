@@ -57,7 +57,10 @@ def test_wrong_credentials(app, client, caplog, username, password):
         )
     assert response.status_code == 401
     assert response.json["error"] == "Неверный логин или пароль."
-    assert "Login failed" in caplog.text
+    assert any(
+        '"event":"login"' in record.message and '"result":"denied"' in record.message
+        for record in caplog.records
+    )
     assert password not in caplog.text
     assert token not in caplog.text
     assert guest.get("/api/rooms").status_code == 401
@@ -112,8 +115,9 @@ def test_database_error_logged(app, caplog):
         db.execute("DROP TABLE users")
     with caplog.at_level(logging.ERROR, logger="campus"):
         assert guest.get("/health").status_code == 503
-    assert "Database unavailable" in caplog.text
-    assert "Traceback" in caplog.text
+    assert '"event":"database_unavailable"' in caplog.text
+    assert '"result":503' in caplog.text
+    assert "no such table" not in caplog.text
 
 
 def test_unhandled_error_json_and_log(app, caplog):
@@ -128,7 +132,9 @@ def test_unhandled_error_json_and_log(app, caplog):
     assert response.status_code == 500
     assert "error" in response.json
     assert "deliberate failure" not in response.get_data(as_text=True)
-    assert "deliberate failure" in caplog.text
+    assert '"event":"internal_error"' in caplog.text
+    assert '"result":"RuntimeError"' in caplog.text
+    assert "deliberate failure" not in caplog.text
 
 
 @pytest.mark.parametrize(

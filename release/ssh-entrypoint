@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+printf '%s\n' "${SSH_ORIGINAL_COMMAND:-}" | sudo -n /usr/bin/python3 -I /opt/campus-release/release.py --remote

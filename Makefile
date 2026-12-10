@@ -19,7 +19,7 @@ style:
 	$(VENV) -m ruff format --check .
 sast:
 	mkdir -p reports
-	$(VENV) -m bandit -r campus scripts migrations container run.py -f json -o reports/bandit.json
+	$(VENV) -m bandit -r campus scripts migrations container release monitoring run.py -f json -o reports/bandit.json
 quality: style sast
 format:
 	$(VENV) -m ruff format .

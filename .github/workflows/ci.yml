@@ -52,8 +52,12 @@ jobs:
         run: bash ci/dind.sh run backup
       - name: Security and dependency audit
         run: bash ci/dind.sh run security
+      - name: Validate monitoring and alert regression tests
+        shell: bash
+        run: bash ci/dind.sh run monitoring 2>&1 | tee reports/monitoring.log
       - name: Container acceptance (Linux and PostgreSQL)
-        run: bash ci/dind.sh run containers
+        shell: bash
+        run: bash ci/dind.sh run containers 2>&1 | tee reports/container-check.log
       - name: Build image with commit SHA
         run: bash ci/dind.sh run build
       - name: Scan built image
@@ -96,6 +100,8 @@ jobs:
     if: needs.verify.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, X64, campus-registry]
     environment: campus-registry
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     timeout-minutes: 15
     steps:
       - name: Checkout reviewed publication script
@@ -108,6 +114,7 @@ jobs:
           name: campus-image-${{ github.sha }}
           path: ${{ runner.temp }}/campus-image-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Check and push the verified image
+        id: push
         env:
           REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
@@ -117,3 +124,36 @@ jobs:
         run: |
           directory="$RUNNER_TEMP/campus-image-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           rm -f -- "$directory/campus.tar.gz" "$directory/sha256sum.txt"
+
+  deploy:
+    name: Deploy and verify staging
+    needs: publish
+    if: needs.publish.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, campus-registry]
+    environment: campus-staging
+    concurrency:
+      group: campus-staging-deploy
+      cancel-in-progress: false
+    timeout-minutes: 15
+    steps:
+      - name: Deploy the published SHA and digest over SSH
+        shell: bash
+        env:
+          IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]]
+          test -n "$DEPLOY_KEY" && test -n "$DEPLOY_HOST_KEY"
+          umask 077
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$DEPLOY_HOST_KEY" > "$ssh_dir/known_hosts"
+          ssh -T -i "$ssh_dir/key" -p "$DEPLOY_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            "campus-deploy@$DEPLOY_HOST" "deploy $GITHUB_SHA $IMAGE_DIGEST"

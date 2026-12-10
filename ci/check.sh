@@ -89,6 +89,15 @@ PY
             --path "$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" \
             --format json --output reports/pip-audit.json
         ;;
+    monitoring)
+        image="$(.venv/bin/python -c 'from pathlib import Path; import yaml; print(yaml.safe_load(Path("monitoring/compose.yaml").read_text())["services"]["prometheus"]["image"])')"
+        docker run --rm --entrypoint /bin/promtool \
+            --mount type=bind,source=/workspace/monitoring/prometheus,target=/etc/prometheus/campus,readonly \
+            --workdir /etc/prometheus/campus "$image" check config prometheus.yml
+        docker run --rm --entrypoint /bin/promtool \
+            --mount type=bind,source=/workspace/monitoring/prometheus,target=/etc/prometheus/campus,readonly \
+            --workdir /etc/prometheus/campus "$image" test rules rules.test.yml
+        ;;
     containers)
         make container-check 2>&1 | tee reports/container-check.log
         ;;

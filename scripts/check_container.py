@@ -12,6 +12,7 @@ import tempfile
 import time
 import urllib.request
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -152,6 +153,69 @@ def run(args, *, data=None, binary=False):
         print(details[-6000:], flush=True)
         raise RuntimeError(f"Command failed ({result.returncode}): " + " ".join(args[:8]))
     return result.stdout
+
+
+def wait_for(description, check):
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if value := check():
+            return value
+        time.sleep(1)
+    raise RuntimeError(f"Timed out: {description}")
+
+
+def check_database_outage(compose, port):
+    def health(status):
+        try:
+            with urllib.request.urlopen(  # nosec B310
+                f"http://127.0.0.1:{port}/health", timeout=3
+            ) as reply:
+                return reply.status == status
+        except HTTPError as error:
+            with error:
+                return error.headers.get("X-Request-ID") if error.code == status else None
+        except (URLError, TimeoutError):
+            return None
+
+    def metrics(ready):
+        samples = [
+            compose(
+                "exec",
+                "-T",
+                app,
+                "python",
+                "-c",
+                "import urllib.request; print(urllib.request.urlopen("
+                "'http://127.0.0.1:8000/metrics', timeout=3).read().decode())",
+            ).splitlines()
+            for app in ("app1", "app2")
+        ]
+        return all(
+            f"campus_ready {ready}" in rows
+            and any(row.startswith("campus_rooms ") for row in rows) == bool(ready)
+            for rows in samples
+        )
+
+    wait_for("ready metrics before database stop", lambda: metrics(1))
+    compose("stop", "-t", "5", "db")
+    try:
+        request_id = wait_for("bounded 503 during PostgreSQL outage", lambda: health(503))
+        wait_for("scrapable unready metrics on both replicas", lambda: metrics(0))
+        logs = compose("logs", "--no-color", "app1", "app2")
+        require(
+            any(
+                request_id in row and '"event":"database_unavailable"' in row
+                for row in logs.splitlines()
+            ),
+            "The failed request ID is missing from database error logs",
+        )
+    finally:
+        compose("start", "db")
+    wait_for("HTTP recovery after PostgreSQL restart", lambda: health(200))
+    wait_for("ready metrics after PostgreSQL restart", lambda: metrics(1))
+    print(
+        "PASS PostgreSQL outage yields 503, correlated logs, live metrics and recovery", flush=True
+    )
 
 
 def main():
@@ -387,9 +451,9 @@ def main():
             compose("exec", "-T", "nginx", "nginx", "-s", "reload")
             time.sleep(1)
             require({request() for _ in range(12)} == {"app1", "app2"}, "Recovery failed")
-            print(
-                "PASS recovered node joins load balancing; ALL CONTAINER CHECKS PASSED", flush=True
-            )
+            print("PASS recovered node joins load balancing", flush=True)
+            check_database_outage(compose, port)
+            print("ALL CONTAINER CHECKS PASSED", flush=True)
         finally:
             # Only generated check projects are removed, never the working lab volumes.
             compose("down", "--volumes", "--remove-orphans", project=restore_project)

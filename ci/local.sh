@@ -42,7 +42,7 @@ cd "$scratch/project"
 git checkout --quiet --detach "$revision"
 
 bash ci/dind.sh start 2>&1 | tee "$reports/start.log"
-for stage in secrets setup style tests migrations backup security containers build scan-image; do
+for stage in secrets setup style tests migrations backup security monitoring containers build scan-image; do
     printf '\n== %s ==\n' "$stage"
     bash ci/dind.sh run "$stage" "$base" 2>&1 | tee "$reports/$stage.log"
 done

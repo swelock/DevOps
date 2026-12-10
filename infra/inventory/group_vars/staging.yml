@@ -1,0 +1,4 @@
+campus_project: campus-staging
+campus_port: 18080
+campus_grafana_port: 13000
+campus_prometheus_port: 19090

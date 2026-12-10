@@ -1,0 +1,7 @@
+services:
+  app1:
+    image: ${RELEASE_IMAGE:?Set RELEASE_IMAGE}
+  app2:
+    image: ${RELEASE_IMAGE:?Set RELEASE_IMAGE}
+  migrate:
+    image: ${RELEASE_IMAGE:?Set RELEASE_IMAGE}

@@ -36,7 +36,7 @@ class Database:
         self.connection.close()
 
 
-def connect(config):
+def connect(config, *, statement_timeout_ms=None):
     engine = config["DATABASE_ENGINE"]
     if engine == "sqlite":
         connection = sqlite3.connect(config["DATABASE_PATH"], timeout=5)
@@ -64,6 +64,11 @@ def connect(config):
         password=config["DATABASE_PASSWORD"],
         connect_timeout=3,
         row_factory=dict_row,
+        **(
+            {"options": f"-c statement_timeout={statement_timeout_ms}"}
+            if statement_timeout_ms
+            else {}
+        ),
     )
     return Database(connection, engine)
 

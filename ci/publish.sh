@@ -36,4 +36,10 @@ revision="$(docker exec "$name" docker image inspect \
 printf '%s\n' "$REGISTRY_PASSWORD" | docker exec --interactive "$name" \
     docker login --username "$REGISTRY_USERNAME" --password-stdin "$registry"
 docker exec "$name" docker tag "$image" "$registry/$image"
-docker exec "$name" docker push "$registry/$image"
+publication="$(docker exec "$name" docker push "$registry/$image")"
+printf '%s\n' "$publication"
+digest="$(printf '%s\n' "$publication" | sed -nE 's/^.*digest: (sha256:[a-f0-9]{64}) .*$/\1/p')"
+[[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+    printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+fi

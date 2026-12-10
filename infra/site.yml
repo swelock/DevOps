@@ -1,0 +1,11 @@
+---
+- name: Provision Campus on Ubuntu 24.04
+  hosts: campus
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    campus_provision_only: false
+    campus_repository: "{{ playbook_dir }}/.."
+  roles:
+    - campus

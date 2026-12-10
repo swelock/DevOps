@@ -1,0 +1,6 @@
+ansible_user: ubuntu
+campus_packages: [openssh-server, docker.io, docker-compose-v2, ufw, ca-certificates]
+campus_root: /opt/campus-release
+campus_registry: registry.campus.test:5000
+campus_ssh_port: 22
+campus_ssh_source: 192.0.2.0/24
