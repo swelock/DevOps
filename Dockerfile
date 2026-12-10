@@ -6,9 +6,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DATABASE_BACKGROUND_PROBE=1
 WORKDIR /app
 COPY requirements.txt requirements-lock.txt ./
-RUN apk add --no-cache krb5-libs=1.22.3-r0 \
+RUN apk add --no-cache \
+        busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 \
+        libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 sqlite-libs=3.54.1-r0 krb5-libs=1.22.3-r0 \
     && python -m pip install --no-cache-dir --upgrade pip==26.3 \
     && python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
+    && python -m pip check \
+    && python -m pip uninstall -y setuptools pip \
+    && rm -rf /usr/local/lib/python3.12/ensurepip \
     && addgroup -g 10001 campus \
     && adduser -D -H -u 10001 -G campus -s /sbin/nologin campus
 COPY campus ./campus

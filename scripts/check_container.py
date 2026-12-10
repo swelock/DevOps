@@ -201,6 +201,10 @@ def check_database_outage(compose, port):
     try:
         request_id = wait_for("bounded 503 during PostgreSQL outage", lambda: health(503))
         wait_for("scrapable unready metrics on both replicas", lambda: metrics(0))
+        require(
+            all(health(503) for _ in range(8)),
+            "The reverse proxy must continue returning HTTP 503 during a database outage",
+        )
         logs = compose("logs", "--no-color", "app1", "app2")
         require(
             any(
