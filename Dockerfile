@@ -5,7 +5,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DATABASE_ENGINE=postgresql
 WORKDIR /app
 COPY requirements.txt requirements-lock.txt ./
-RUN apk add --no-cache krb5-libs=1.22.3-r0 \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache krb5-libs=1.22.3-r0 \
     && python -m pip install --no-cache-dir --upgrade pip==26.3 \
     && python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
     && python -m pip uninstall --yes pip \
