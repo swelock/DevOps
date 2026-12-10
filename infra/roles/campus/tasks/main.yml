@@ -60,6 +60,8 @@
     shell: /bin/sh
     create_home: true
     password_lock: true
+    groups: ''
+    append: false
 
 - name: Create its SSH directory
   ansible.builtin.file:

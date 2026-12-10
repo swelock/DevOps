@@ -271,18 +271,39 @@ class ReleaseHost:
             if self.state_file.exists() and not self.configuration_matches(desired)
             else ()
         )
-        self.compose(
-            release,
+        start = (
             "up",
             "-d",
             "--no-build",
             "--pull",
             "never",
             "--wait",
+        )
+        extras = ("prometheus", "grafana", "node-exporter") if self.monitoring else ()
+        self.compose(
+            release,
+            *start,
             "--wait-timeout",
             "130",
             *refresh,
-            operation="Start release and wait for healthchecks",
+            "db",
+            "migrate",
+            "app1",
+            "app2",
+            *extras,
+            operation="Start release replicas and wait for healthchecks",
+        )
+        # A proxy can remain unhealthy from the rejected revision during rollback.
+        # Recreate it only after the selected replicas have passed their checks.
+        self.compose(
+            release,
+            *start,
+            "--wait-timeout",
+            "35",
+            "--no-deps",
+            "--force-recreate",
+            "nginx",
+            operation="Start proxy and wait for healthcheck",
         )
         self.verify_containers(release)
         self.compose(
@@ -327,8 +348,13 @@ class ReleaseHost:
             if known and known != release:
                 try:
                     self.apply(known)
-                except Exception:
-                    print("ROLLBACK_FAILED", file=sys.stderr)
+                except Exception as rollback_error:
+                    detail = (
+                        str(rollback_error)
+                        if type(rollback_error) is RuntimeError
+                        else type(rollback_error).__name__
+                    )
+                    print(f"ROLLBACK_FAILED {detail}", file=sys.stderr)
                 else:
                     print(f"ROLLBACK_OK {known['tag']}", file=sys.stderr)
             elif known is None:

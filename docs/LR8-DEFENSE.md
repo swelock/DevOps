@@ -45,9 +45,17 @@ Staging — 13000/19090, demo — 23000/29090. Панель в папке Campus
 В CI promtool проверяет конфигурацию и сценарий pending → firing → resolved.
 
 ```bash
-docker compose --env-file .env.container -f compose.yaml -f monitoring/compose.yaml up -d
+make container-env
+if ! grep -q '^GRAFANA_ADMIN_PASSWORD=' .env.container; then
+    printf 'GRAFANA_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env.container
+fi
+CONTAINER_BIND=127.0.0.1 docker compose --env-file .env.container \
+    -f compose.yaml -f monitoring/compose.yaml up -d --build --wait --wait-timeout 130
 python3 monitoring/capture.py --app-port 8080 --prometheus-port 19090
 ```
+
+Откройте Grafana на `http://127.0.0.1:13000`. Логин — `admin`, пароль
+задан в локальном env-файле. Панель Campus загружается автоматически.
 
 ## Релиз и измерения до и после
 
@@ -65,6 +73,10 @@ python3 monitoring/capture.py > after.json
 ```
 
 ## Контрольный инцидент и диагностика
+
+На защите проверяющий может выбрать любой из перечисленных сбоев. Выполняйте
+опыт на demo и сохраняйте состояние до сбоя, сигнал, подтверждение причины и
+проверку после восстановления.
 
 На demo сохранить исходный снимок (порты 28080/29090). В отдельном терминале
 на demo найти точный контейнер `db` проекта campus-demo через
