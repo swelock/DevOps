@@ -3,14 +3,17 @@
 # subprocess нужен для pg_dump/pg_restore; вызов ниже передаёт argv без shell.
 import os
 import shutil
-import sqlite3
 import subprocess  # nosec B404
 import tempfile
 from contextlib import closing
 from pathlib import Path
 
+from campus.database import sqlite3
+
 
 def _sqlite_source(path):
+    if sqlite3 is None:
+        raise RuntimeError("В контейнере поддерживается только PostgreSQL")
     path = Path(path).resolve()
     if not path.is_file():
         raise ValueError("Файл базы данных не найден.")

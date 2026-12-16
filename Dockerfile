@@ -6,7 +6,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DATABASE_BACKGROUND_PROBE=1
 WORKDIR /app
 COPY requirements.txt requirements-lock.txt ./
+# Production and staging use PostgreSQL. Retain all other Python runtime libraries.
 RUN apk upgrade --no-cache \
+    && apk add --no-cache --virtual .campus-rundeps \
+       $(apk info -R .python-rundeps | grep '^so:' | grep -v '^so:libsqlite3\.') \
+    && apk del .python-rundeps \
+    && rm -f /usr/local/lib/python*/lib-dynload/_sqlite3*.so \
+    && test -z "$(apk info -e sqlite-libs)" \
     && apk add --no-cache krb5-libs \
     && python -m pip install --no-cache-dir --upgrade pip==26.3 \
     && python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
@@ -19,6 +25,7 @@ COPY campus ./campus
 COPY migrations ./migrations
 COPY deploy/postgresql/schema.sql ./deploy/postgresql/schema.sql
 COPY container/migrate.py ./container/migrate.py
+RUN python -c "import campus, campus.migrations, psycopg; assert campus.create_app"
 ARG APP_REVISION=lr4
 ENV APP_REVISION=$APP_REVISION
 LABEL org.opencontainers.image.revision=$APP_REVISION

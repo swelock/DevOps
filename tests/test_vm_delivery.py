@@ -49,3 +49,14 @@ def test_runner_hook(event, ref, workflow, accepted):
         check=False,
     )
     assert (result.returncode == 0) is accepted
+
+
+def test_postgres_image_rejects_sqlite_without_its_runtime(monkeypatch, tmp_path):
+    from campus import backup, database
+
+    for module in (database, backup):
+        monkeypatch.setattr(module, "sqlite3", None)
+    with pytest.raises(RuntimeError, match="PostgreSQL"):
+        database.connect({"DATABASE_ENGINE": "sqlite"})
+    with pytest.raises(RuntimeError, match="PostgreSQL"):
+        backup._sqlite_source(tmp_path / "test.db")

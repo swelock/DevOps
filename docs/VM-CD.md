@@ -42,3 +42,9 @@ sudo cat /opt/campus-release/state.json
 2. Скачайте официальный архив actions/runner для Linux ARM64 из Settings → Actions → Runners. Сверьте SHA256 с опубликованным GitHub значением и положите архив в `/var/lib/campus-bootstrap/runner.tar.gz`. Из проверенной копии проекта выполните `sudo bash deploy/runner/install.sh`.
 3. В /opt/campus-actions от пользователя campus-actions выполните `./config.sh --url https://github.com/swelock/DevOps --name campus-app-arm64 --labels campus-delivery`. Одноразовый токен регистрации вводится по запросу. Службу запускает `sudo systemctl enable --now campus-actions`. Проверьте статус online и установите переменную репозитория CAMPUS_VM_ENABLED=true.
 4. Включите обязательное подтверждение для всех внешних участников. Не передавайте раннеру ключи администратора. Приватный ключ транспорта на ВМ разрешает только приём подписанных пакетов. Защита веток, проверка SHA и подпись дополняют друг друга.
+
+## Особенности campus-app
+
+В контейнере приложения используется только PostgreSQL. SQLite остаётся доступна для локальной разработки с обычным Python. Для обеих архитектур Trivy блокирует выпуск при обнаружении HIGH или CRITICAL.
+
+На учебной ВМ при установке включён параметр `CAMPUS_CONNECT_RETRY=1`. Он нужен при обрывах начального TLS-соединения с GitHub. Служба `campus-connect` слушает только 127.0.0.1:31843 и принимает CONNECT к доменам GitHub и хранилища артефактов. При отсутствии ответа она повторяет только TLS ClientHello, без расшифровки трафика и повтора HTTP-запросов. Переменная https_proxy действует в службе раннера. В стабильной сети этот компонент можно пропустить.

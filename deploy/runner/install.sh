@@ -22,7 +22,15 @@ fi
 install -m 0755 deploy/runner/guard.sh /usr/local/libexec/campus-guard
 install -m 0755 deploy/runner/receive.sh /usr/local/sbin/campus-receive
 install -m 0644 deploy/runner/campus-actions.service /etc/systemd/system/
+if [[ "${CAMPUS_CONNECT_RETRY:-0}" == 1 ]]; then
+  install -m 0755 deploy/runner/transport/campus-connect.py /usr/local/libexec/
+  install -m 0644 deploy/runner/transport/campus-connect.service /etc/systemd/system/
+  install -D -m 0644 deploy/runner/transport/transport.conf /etc/systemd/system/campus-actions.service.d/transport.conf
+fi
 systemctl daemon-reload
+if [[ "${CAMPUS_CONNECT_RETRY:-0}" == 1 ]]; then
+  systemctl enable --now campus-connect.service
+fi
 install -d -m 0700 "$root" "$root/docker-credentials" "$root/container" "$root/release"
 install -m 0600 release/release.py compose.yaml "$root/"
 install -m 0644 container/nginx.conf "$root/container/nginx.conf"
