@@ -66,10 +66,10 @@ jobs:
         run: bash ci/dind.sh run scan-image
 
       - name: Export verified release image
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/lr6-8')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/lr6-8' || github.ref == 'refs/heads/feature/18-room-area')
         run: bash ci/dind.sh run export
       - name: Upload verified release image
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/lr6-8')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/lr6-8' || github.ref == 'refs/heads/feature/18-room-area')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: campus-image-${{ github.sha }}
@@ -96,10 +96,53 @@ jobs:
         if: always()
         run: bash ci/dind.sh stop
 
+  staging:
+    name: Ubuntu staging / Ansible, SSH and recovery
+    needs: verify
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/18-room-area' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Provision a fresh Ubuntu VM and local TLS registry
+        run: bash ci/staging.sh provision
+      - name: Download verified candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: campus-image-${{ github.sha }}
+          path: ${{ runner.temp }}/campus/candidate
+      - name: Find a previous successful release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ci/baseline.sh
+      - name: Publish verified archives via DinD
+        run: bash ci/staging.sh publish
+      - name: Deploy by SSH and compare running versions
+        run: bash ci/staging.sh release
+      - name: Check idempotence and repair file permissions
+        run: bash ci/staging.sh reconcile
+      - name: Roll back and return to the verified candidate
+        run: bash ci/staging.sh rollback
+      - name: Correlate a database outage with logs and alerts, then recover
+        run: bash ci/observe.sh incident
+      - name: Save release and incident evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: staging-${{ github.run_attempt }}
+          path: reports/staging/
+          retention-days: 30
+          if-no-files-found: warn
+
   publish:
     name: Publish to local registry
     needs: verify
-    if: needs.verify.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: vars.CAMPUS_SELF_HOSTED == 'true' && needs.verify.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, X64, campus-registry]
     environment: campus-registry
     outputs:

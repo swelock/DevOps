@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 from urllib.request import ProxyHandler, build_opener
 
 QUERIES = {
+    "node": 'up{job="node"}',
     "ready": 'sum(campus_ready{job="campus"})',
     "scrape": 'sum(up{job="campus"})',
     "rooms": 'max(campus_rooms{job="campus"})',

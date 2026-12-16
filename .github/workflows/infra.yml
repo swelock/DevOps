@@ -15,7 +15,7 @@ permissions:
   contents: read
 jobs:
   apply:
-    if: github.ref == 'refs/heads/main'
+    if: vars.CAMPUS_SELF_HOSTED == 'true' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, X64, campus-registry]
     environment: infra-${{ inputs.target }}
     timeout-minutes: 30
