@@ -34,9 +34,10 @@ mutation-check:
 postgres-check:
 	$(VENV) -m scripts.check_postgres
 deploy-check:
-	bash -n deploy/scripts/*.sh
-	! rg -n 'DATABASE_PASSWORD=[^$$<[:space:]]' --glob '*.sh' --glob '*.env*' --glob '*.service' deploy .env.example
-	! rg -n 'postgres(ql)?://[^:[:space:]]+:[^@[:space:]]+@' --glob '!*.md' --glob '!*.example' .
+	@for script in deploy/scripts/*.sh ci/*.sh scripts/*.sh release/ssh-entrypoint; do bash -n "$$script" || exit 1; done
+	@command -v rg >/dev/null
+	@rg -n 'DATABASE_PASSWORD=[^$$<[:space:]]' --glob '*.sh' --glob '*.env*' --glob '*.service' deploy .env.example; test $$? -eq 1
+	@rg -n 'postgres(ql)?://[^:[:space:]]+:[^@[:space:]]+@' --glob '!*.md' --glob '!*.example' .; test $$? -eq 1
 verify:
 	$(MAKE) quality
 	$(MAKE) test
@@ -70,3 +71,7 @@ container-restore: container-check
 .PHONY: lab-up lab-down lab-status lab-incident
 lab-up lab-down lab-status lab-incident:
 	bash scripts/lab.sh $(@:lab-%=%)
+
+.PHONY: start submit
+start submit:
+	bash ci/submit.sh $@

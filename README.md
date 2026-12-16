@@ -9,6 +9,12 @@
 Команда: Ильин Кирилл Александрович, Исламов Евгений Русланович,
 Турбабин Вадим Дмитриевич.
 
+## От задачи до выпуска
+
+[Автоматический GitFlow](docs/GITFLOW.md) · [Правила проверки](CONTRIBUTING.md) · [История запусков](https://github.com/swelock/DevOps/actions)
+
+Начните с `make start ISSUE=23 SLUG=room-filter`, подставив номер открытой задачи и название. После коммитов команда `make submit` проверяет проект, отправляет ветку и создаёт PR. Actions собирает и проверяет образ, разворачивает его во временной Ubuntu и включает автоматическое слияние по правилам защищённой ветки. Выпуск проходит через develop, release и main. Для слияния нужен другой участник команды.
+
 ## Быстрый показ ЛР6–8
 
 [Запрос на слияние №19](https://github.com/swelock/DevOps/pull/19) · [Прогоны Actions](https://github.com/swelock/DevOps/actions?query=branch%3Afeature%2F18-room-area) · [Протокол и план защиты](docs/LR678-VERIFICATION.md)
@@ -157,9 +163,9 @@ HTTP: `http://172.16.114.10:8080`; прямые порты приложения 
 ## Непрерывная интеграция (ЛР5)
 
 Workflow GitHub Actions настроен на push и PR. Локально тот же набор проверок
-запускается командой `make ci-verify CI_BASE=feature/lr4-container` в отдельном
+запускается командой `make ci-verify CI_BASE=origin/develop` в отдельном
 Docker-in-Docker из чистой копии текущего коммита.
-Ветки `feature/18-room-area` и `main` после успешного CI разворачивают образ по SHA и digest во временной Ubuntu. PR проходит проверки без публикации.
+Ветки `feature/*`, `hotfix/*`, `release/*`, `develop` и `main` после успешного CI разворачивают образ по SHA и digest во временной Ubuntu. PR проходит проверки без публикации.
 
 [Подключение GitHub, локальный запуск и сценарий защиты ЛР5](docs/LR5-DEFENSE.md).
 

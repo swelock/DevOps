@@ -7,7 +7,7 @@ digest образа, опубликованного в локальном Regist
 
 ## Два варианта запуска
 
-В Actions задача `Ubuntu staging / Ansible, SSH and recovery` создаёт временную Ubuntu, TLS Registry и ключ SSH на время одного запуска. Ветки `feature/18-room-area` и `main` допускаются к этому стенду после успешного DinD. Подробности и повторение опытов приведены в [протоколе](LR678-VERIFICATION.md).
+В Actions задача `Ubuntu staging / Ansible, SSH and recovery` создаёт временную Ubuntu, TLS Registry и ключ SSH на время одного запуска. Ветки `feature/*`, `hotfix/*`, `release/*`, `develop` и `main` допускаются к этому стенду после успешного DinD. Подробности и повторение опытов приведены в [протоколе](LR678-VERIFICATION.md).
 
 ## Подключение постоянного сервера
 

@@ -40,6 +40,9 @@ jobs:
         run: |
           mkdir -p reports
           bash ci/dind.sh start
+      - name: Validate GitFlow destination in DinD
+        if: github.event_name == 'pull_request'
+        run: bash ci/dind.sh run route "$GITHUB_HEAD_REF" "$GITHUB_BASE_REF"
       - name: Search for secrets in source and new commits
         run: bash ci/dind.sh run secrets "$BASE_SHA"
       - name: Install dependencies
@@ -66,10 +69,10 @@ jobs:
         run: bash ci/dind.sh run scan-image
 
       - name: Export verified release image
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/lr6-8' || github.ref == 'refs/heads/feature/18-room-area')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/hotfix/'))
         run: bash ci/dind.sh run export
       - name: Upload verified release image
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/lr6-8' || github.ref == 'refs/heads/feature/18-room-area')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/hotfix/'))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: campus-image-${{ github.sha }}
@@ -99,7 +102,7 @@ jobs:
   staging:
     name: Ubuntu staging / Ansible, SSH and recovery
     needs: verify
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/feature/18-room-area' || github.ref == 'refs/heads/main')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/hotfix/'))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -202,3 +205,26 @@ jobs:
           ssh -T -i "$ssh_dir/key" -p "$DEPLOY_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
             "campus-deploy@$DEPLOY_HOST" "deploy $GITHUB_SHA $IMAGE_DIGEST"
+
+  gitflow:
+    name: GitFlow / promote verified commit
+    needs: [verify, staging, deploy]
+    if: >-
+      always() && !cancelled() && github.event_name == 'push' &&
+      needs.verify.result == 'success' && needs.staging.result == 'success' &&
+      (github.ref != 'refs/heads/main' || vars.CAMPUS_SELF_HOSTED != 'true' || needs.deploy.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare the next protected PR or tag an accepted release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I ci/gitflow.py promote

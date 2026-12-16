@@ -7,6 +7,9 @@ sha="$(git rev-parse HEAD)"
 image="campus:$sha"
 
 case "${1:-}" in
+    route)
+        python ci/gitflow.py route "$2" "$3"
+        ;;
     setup)
         python -m venv .venv
         .venv/bin/python -m pip install --upgrade pip==26.3

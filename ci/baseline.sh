@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Prefer the last pre-feature build for the lab. After it expires, use the
-# latest verified image on the current branch. A first install has no rollback.
+# Roll back to a real verified build. First installation can lack a predecessor.
 set -euo pipefail
-for branch in feature/lr6-8 "$GITHUB_REF_NAME"; do
+branches=("$GITHUB_REF_NAME")
+[[ "$GITHUB_REF_NAME" == develop ]] || branches+=(develop)
+[[ "$GITHUB_REF_NAME" == main ]] || branches+=(main)
+for branch in "${branches[@]}"; do
     runs=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
         -f branch="$branch" -f event=push -f status=success -F per_page=5 \
         --jq '.workflow_runs[] | [.id, .head_sha] | @tsv')
