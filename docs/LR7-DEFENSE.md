@@ -74,14 +74,16 @@ ansible-playbook -i inventory/hosts.yml site.yml --limit staging --ask-vault-pas
 
 ## Автоматизация и защита
 
-Workflow `Infrastructure` запускается вручную из main, принимает staging или
+На одноразовой ВМ Actions роль выполняется в составе CI с локальным подключением Ansible. Docker CE и Compose уже есть в образе раннера, поэтому там устанавливаются только SSH, UFW и сертификаты. Обычная роль для чистой Ubuntu также устанавливает Docker и Compose.
+
+Дополнительный workflow `Infrastructure` для постоянного стенда требует `CAMPUS_SELF_HOSTED=true` и собственный раннер. Он запускается вручную из main, принимает staging или
 demo и использует Environment `infra-staging` или `infra-demo`. Укажите
 `INFRA_HOST`, `INFRA_SSH_PORT`, `INFRA_SSH_SOURCE`, `INFRA_REGISTRY_IP`.
 В секреты Environment внесите `INFRA_SSH_KEY`, `INFRA_KNOWN_HOSTS`,
 `INFRA_VAULT_PASSWORD` и зашифрованный `INFRA_VAULT_YAML`.
 Задачи CI/CD и инфраструктуры используют общий ключ конкурентности для staging.
 `CODEOWNERS` покрывает роль, шаблоны, настройки окружений и workflow.
-Для обязательного согласования включите Require review from Code Owners в GitHub.
+На main и develop включены обязательное одобрение и проверка владельцев кода.
 
 ## Сценарий защиты
 

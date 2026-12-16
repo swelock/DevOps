@@ -1,7 +1,7 @@
 # ЛР8 Наблюдаемость и итоговый выпуск
 
 Функция итогового выпуска — защищённый `GET /api/rooms/summary`. Адрес возвращает
-число помещений и сумму мест. Нет новой таблицы, результат вычисляется из
+число помещений, сумму мест и суммарную площадь в м². В выпуске по [задаче №18](https://github.com/swelock/DevOps/issues/18) добавлены поле `area_m2`, признак `room_area` в /version и сводка над таблицей. Нет новой таблицы, результат вычисляется из
 существующей базы. После входа его можно открыть в браузере или проверить API.
 Контрольный сценарий CD сверяет итог с текущими записями при наличии
 `room_summary` в публичном `/version`.
@@ -34,33 +34,26 @@ Nginx закрывает `/metrics`, Prometheus читает обе реплик
 Панель Grafana и источник данных устанавливаются из `monitoring/`.
 Правило `CampusDatabaseUnavailable` срабатывает после 30 секунд
 `campus_ready=0`, а `CampusScrapeFailed` обнаруживает недоступную реплику.
-Срабатывание видно в Prometheus Alerts и на панели Grafana.
+При живом HTTP-сборе и пропаже самой метрики готовности новое правило
+`CampusReadinessMissing` срабатывает через 15 секунд. Нулевое значение
+метрики означает сбой проверки БД и обрабатывается отдельно. Срабатывание
+видно в Prometheus Alerts и на панели Grafana.
 
 ## Запуск и проверка
 
-Ansible добавляет Compose-конфигурацию мониторинга. Для локального Compose
-нужны настройки ЛР4 и случайный `GRAFANA_ADMIN_PASSWORD` во внешнем env-файле.
-Открывайте Grafana и Prometheus на loopback ВМ или через SSH-туннель.
-Staging — 13000/19090, demo — 23000/29090. Панель в папке Campus.
-В CI promtool проверяет конфигурацию и сценарий pending → firing → resolved.
+Ansible добавляет мониторинг к Compose. Порты Grafana и Prometheus на staging и локальном стенде — 13000 и 19090, на demo — 23000 и 29090. Все они привязаны к loopback. Для удалённой ВМ используйте SSH-туннель.
 
 ```bash
-make container-env
-if ! grep -q '^GRAFANA_ADMIN_PASSWORD=' .env.container; then
-    printf 'GRAFANA_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env.container
-fi
-CONTAINER_BIND=127.0.0.1 docker compose --env-file .env.container \
-    -f compose.yaml -f monitoring/compose.yaml up -d --build --wait --wait-timeout 130
-python3 monitoring/capture.py --app-port 8080 --prometheus-port 19090
+make lab-up
+make lab-status
+make lab-incident
 ```
 
-Откройте Grafana на `http://127.0.0.1:13000`. Логин — `admin`, пароль
-задан в локальном env-файле. Панель Campus загружается автоматически.
+[Панель Campus](http://127.0.0.1:13000/d/campus) загружается автоматически. Для входа используйте `admin` и значение `GRAFANA_ADMIN_PASSWORD` из `.env.lab`. Пока выполняется опыт, откройте [правила Prometheus](http://127.0.0.1:19090/alerts). После проверки `make lab-down` сохраняет тома.
 
 ## Релиз и измерения до и после
 
-Оформить [Issue LR8-01](issues/LR8-01.md), отдельную ветку и PR в develop с
-независимым согласованием. До слияния выполнить локальные проверки, приложить
+Задача [№18](https://github.com/swelock/DevOps/issues/18) реализована в ветке `feature/18-room-area`, [PR №19](https://github.com/swelock/DevOps/pull/19) направлен в develop. До слияния выполнить локальные проверки, приложить
 снимок `before.json`, затем выпустить через main. Сохранить SHA, digest,
 ссылки на зелёные CI и CD, вывод `/version` и `after.json`. На панели
 сравнить доступность, ошибки, задержку и ресурсы. Проверить новую сводку после

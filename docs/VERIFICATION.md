@@ -298,5 +298,5 @@ SHA-256 объединённого отсортированного вывода
 `lr4-verify-final.log`, `lr4-http.log`, `lr4-restore.log`,
 `lr4-restore-compare.log`, JUnit/coverage/Bandit/mutations.
 Инструкция защиты — [LR4-DEFENSE.md](LR4-DEFENSE.md).
-Аудит остальных работ — `../lr4/OTHER-LABS-STATUS.md` относительно корня репозитория:
-ЛР1–3 реализованы (организационные оговорки перечислены), ЛР5–8 ещё не выполнены.
+
+Последующие проверки описаны в [протоколе ЛР6–8](LR678-VERIFICATION.md).
