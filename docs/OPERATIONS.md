@@ -28,7 +28,7 @@ sudo -u postgres psql -d campus -c '\du+ campus_app'
 sudo -u postgres psql -d campus -c '\l+ campus'
 ```
 
-Убедиться, что `ufw status` не содержит лишних разрешающих правил.
+Убедиться, что `sudo iptables -S CAMPUS_INPUT` не содержит лишних разрешающих правил.
 
 ## Перезагрузка и автозапуск
 
@@ -126,7 +126,7 @@ nc -vz 172.16.114.20 5432
 отказом. Проверка правил на сервере БД:
 
 ```bash
-sudo ufw status numbered
+sudo iptables -vnL CAMPUS_INPUT
 sudo -u postgres psql -Atc 'show listen_addresses; show hba_file;'
 sudo grep -n 'campus_app' /etc/postgresql/*/main/pg_hba.conf
 ```
@@ -211,14 +211,8 @@ pg_restore с `--clean --if-exists --single-transaction`. При ошибке т
 ```bash
 sudo -u postgres psql -v ON_ERROR_STOP=1 -d campus <<'SQL'
 ALTER SCHEMA public OWNER TO campus_owner;
-GRANT USAGE ON SCHEMA public TO campus_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO campus_app;
-GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO campus_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE campus_owner IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO campus_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE campus_owner IN SCHEMA public
-  GRANT USAGE ON SEQUENCES TO campus_app;
 SQL
+sudo -u postgres psql -v ON_ERROR_STOP=1 -d campus <deploy/postgresql/permissions.sql
 ```
 
 Затем на App VM: `sudo systemctl start campus`, проверка `/health`, вход и чтение

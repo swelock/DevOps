@@ -34,17 +34,20 @@ fi
 
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y \
-  python3-venv python3-pip rsync ufw curl netcat-openbsd
+  python3-venv python3-pip rsync iptables curl netcat-openbsd
+bash "${SCRIPT_DIR}/firewall.sh" app "${CLIENT_CIDR}" "${ADMIN_CIDR}"
 
 if ! id campusapp >/dev/null 2>&1; then
   useradd --system --home-dir /opt/campus --shell /usr/sbin/nologin campusapp
 fi
 install -d -m 0750 -o root -g campusapp /opt/campus/app /etc/campus
 
-rsync -a --delete \
-  --exclude .git --exclude .venv --exclude .env --exclude instance \
-  --exclude __pycache__ --exclude .pytest_cache --exclude .ruff_cache \
-  "${PROJECT_DIR}/" /opt/campus/app/
+# Only runtime code and the host check belong in the service directory.
+install -d -m 0750 -o root -g campusapp /opt/campus/app/deploy/scripts
+rsync -a --delete --exclude __pycache__ --exclude '*.pyc' --exclude '.env*' \
+  "${PROJECT_DIR}/campus/" /opt/campus/app/campus/
+install -m 0640 "${PROJECT_DIR}"/requirements{,-lock}.txt /opt/campus/app/
+install -m 0750 "${SCRIPT_DIR}/verify-host.sh" /opt/campus/app/deploy/scripts/
 chown -R root:campusapp /opt/campus/app
 find /opt/campus/app -type d -exec chmod 0750 {} +
 find /opt/campus/app -type f -exec chmod 0640 {} +
@@ -69,6 +72,7 @@ umask 0027
 {
   echo 'APP_HOST=0.0.0.0'
   echo 'APP_PORT=8000'
+  echo "APP_REVISION=$(git -C "$PROJECT_DIR" rev-parse HEAD 2>/dev/null || echo development)"
   echo 'DATABASE_ENGINE=postgresql'
   echo "DATABASE_HOST=${DB_SERVER_IP}"
   echo 'DATABASE_PORT=5432'
@@ -83,15 +87,10 @@ chmod 0640 /etc/campus/campus.env
 
 install -m 0644 "${SCRIPT_DIR}/../systemd/campus.service" /etc/systemd/system/campus.service
 systemctl daemon-reload
-systemctl enable --now campus.service
-
-ufw default deny incoming
-ufw default allow outgoing
-ufw allow from "${ADMIN_CIDR}" to any port 22 proto tcp comment 'SSH administration'
-ufw allow from "${CLIENT_CIDR}" to any port 8000 proto tcp comment 'Campus application'
-ufw --force enable
+systemctl enable campus.service
+systemctl restart campus.service
 
 systemctl --no-pager --full status campus.service
-curl --fail --show-error http://127.0.0.1:8000/health
+curl --retry 10 --retry-connrefused --retry-delay 1 --fail --show-error http://127.0.0.1:8000/health
 echo
 echo "Сервер приложения настроен: http://$(hostname -I | awk '{print $1}'):8000"

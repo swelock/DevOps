@@ -74,7 +74,7 @@ sudo deploy/scripts/setup-db-server.sh 172.16.114.10 172.16.114.20 172.16.114.0/
 
 Пароль задаётся интерактивно, длина — не менее 16 символов. Разрешены буквы,
 цифры, `_` и `-`; это исключает неоднозначный разбор `EnvironmentFile`. Скрипт устанавливает
-PostgreSQL, создаст БД, роли, таблицы, `pg_hba.conf` и UFW. `campus_owner` не может
+PostgreSQL, создаст БД, роли, таблицы, `pg_hba.conf` и iptables. `campus_owner` не может
 войти в систему и владеет объектами; `campus_app` может подключаться и выполнять
 только CRUD над данными и использовать последовательности.
 
@@ -89,7 +89,7 @@ sudo deploy/scripts/setup-app-server.sh 172.16.114.20 172.16.114.0/24 172.16.114
 
 Используется тот же пароль БД. Скрипт устанавливает Python/Gunicorn, копирует приложение в
 `/opt/campus/app`, создаёт закрытый `/etc/campus/campus.env`, устанавливает и запускает
-`campus.service`, затем настроит UFW. Исходники доступны на чтение группе службы,
+`campus.service`, затем настроит iptables. Исходники доступны на чтение группе службы,
 но изменяются только root; пароль доступен root и группе `campusapp`.
 
 Интерфейс доступен по `http://172.16.114.10:8000`.
@@ -103,6 +103,15 @@ sudo systemctl restart campus
 ```
 
 ## 5 Проверка
+
+На каждой выделенной ВМ скрипт `firewall.sh` устанавливает службу `campus-firewall` до запуска сети. Она управляет цепочкой CAMPUS_INPUT в iptables и ip6tables. Входящие запросы вне разрешённых IPv4-сетей блокируются. Разрешены loopback, ответы на соединения и ICMP. Правила Docker в FORWARD и NAT не очищаются. Публикацию портов Docker контролируют отдельно. Перед изменением сетей держите открытой консоль ВМ.
+
+```bash
+sudo systemctl is-enabled campus-firewall
+sudo iptables -S INPUT
+sudo iptables -vnL CAMPUS_INPUT
+sudo ip6tables -S CAMPUS_INPUT
+```
 
 ```bash
 # campus-app
@@ -119,10 +128,10 @@ sudo deploy/scripts/verify-host.sh db
 
 - `/etc/campus/campus.env`, приватные SSH-ключи и дампы БД не входят в Git;
 - штатное управление Gunicorn выполняется через `systemctl`, без ручного запуска от root;
-- порт 5432 разрешён только для сервера приложения, общего правила UFW нет;
+- порт 5432 разрешён только для сервера приложения, общего правила iptables нет;
 - перед отключением парольного SSH проверяется вход по ключу;
-- скрипты рассчитаны на свежие учебные VM: существующие посторонние правила UFW
-  они не удаляют, их отсутствие нужно проверить вручную..
+- скрипты рассчитаны на свежие учебные VM: существующие посторонние правила iptables
+  они не удаляют, их отсутствие нужно проверить вручную.
 
 ## Обновление существующего стенда: авторизация ЛР1
 
@@ -139,9 +148,8 @@ sudo -u postgres psql --set=ON_ERROR_STOP=on --dbname=campus <<'SQL'
 SET ROLE campus_owner;
 \i /tmp/campus-auth-schema.sql
 RESET ROLE;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO campus_app;
-GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO campus_app;
 SQL
+sudo -u postgres psql -v ON_ERROR_STOP=1 -d campus <deploy/postgresql/permissions.sql
 ```
 
 На сервере приложения установите обновлённый код обычным способом из этого документа.
