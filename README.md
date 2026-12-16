@@ -9,6 +9,8 @@
 Команда: Ильин Кирилл Александрович, Исламов Евгений Русланович,
 Турбабин Вадим Дмитриевич.
 
+[CI](https://github.com/swelock/DevOps/actions/workflows/ci.yml) · [CD](https://github.com/swelock/DevOps/actions/workflows/cd.yml) · [Постоянный стенд VMware](http://172.16.114.10:18080) · [Настройка и откат](docs/VM-CD.md)
+
 ## От задачи до выпуска
 
 [Автоматический GitFlow](docs/GITFLOW.md) · [Правила проверки](CONTRIBUTING.md) · [История запусков](https://github.com/swelock/DevOps/actions)

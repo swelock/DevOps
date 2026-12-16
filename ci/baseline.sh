@@ -10,6 +10,14 @@ for branch in "${branches[@]}"; do
         --jq '.workflow_runs[] | [.id, .head_sha] | @tsv')
     while read -r run sha; do
         [[ -n "$run" && "$sha" != "$GITHUB_SHA" ]] || continue
+        # Legacy runs contained staging in CI. New runs must have a successful CD too.
+        if ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" \
+            --jq '.jobs[] | select(.name | startswith("Ubuntu staging")) | .conclusion' | grep -qx success; then
+            deployed=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/cd.yml/runs" \
+                -f branch="$branch" -f event=push -f head_sha="$sha" -f status=success \
+                --jq '.total_count')
+            [[ "$deployed" -gt 0 ]] || continue
+        fi
         name="campus-image-$sha"
         artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" \
             --jq '.artifacts[] | select(.expired == false) | .name')

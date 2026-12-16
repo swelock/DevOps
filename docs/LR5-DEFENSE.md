@@ -6,7 +6,7 @@
 
 ## Как устроен CI
 
-Workflow GitHub Actions настроен на push и PR. Удаление ветки пропускается. Для PR проверяется подготовленный GitHub результат слияния, для push — отправленный коммит. Для временного стенда разрешены push в `feature/*`, `hotfix/*`, `release/*`, `develop` и `main`. Постоянный Registry доступен только из `main` при включённом `CAMPUS_SELF_HOSTED`. На локальном стенде используется тот же DinD, тот же цикл проверок и тот же скрипт публикации.
+Workflow GitHub Actions настроен на push и PR. Удаление ветки пропускается. Для PR проверяется подготовленный GitHub результат слияния, для push — отправленный коммит. Для временного стенда разрешены push в `feature/*`, `hotfix/*`, `release/*`, `develop` и `main`. Постоянный стенд получает подписанные сборки из `develop` и `main` через [CD](VM-CD.md). На локальном стенде используется тот же DinD, тот же цикл проверок и тот же скрипт публикации.
 
 Linux-раннер GitHub запускает отдельный привилегированный DinD на один прогон. Все команды проверки запускаются в контейнерах его внутреннего Docker. Клиенты используют Unix-сокет внутреннего демона. Для контейнерной приёмки проверяющий контейнер видит loopback внутреннего Docker, куда Compose публикует временный HTTP-порт. У проверок PR нет учётных данных Registry. GitHub возвращает отчёты и управляет кэшем снаружи DinD.
 
@@ -20,7 +20,7 @@ Linux-раннер GitHub запускает отдельный привилег
 | Безопасность | `make sast deploy-check`, `git diff --check` и pip-audit для пакетов, установленных в проверяемое окружение, включая транзитивные. |
 | Контейнеры | `make container-check` проверяет Compose, миграции PostgreSQL, балансировку, сохранность данных, восстановление из дампа в новый том и graceful shutdown. |
 | Сборка и сканирование | Тот же Dockerfile, тег `campus:<полный SHA>` и OCI-метка ревизии. Trivy сохраняет JSON и блокирует выпуск при HIGH/CRITICAL. |
-| Публикация | После зелёного прогона `main` проверенный архив передаётся публикации в том же запуске. Публикатор в отдельном DinD проверяет SHA256 и OCI-метку и отправляет этот образ в локальный Registry. |
+| Публикация | После зелёного прогона `main` проверенный архив передаётся публикации в отдельном workflow CD. Публикатор в отдельном DinD проверяет SHA256 и OCI-метку и отправляет этот образ в локальный Registry. |
 
 Для приёмки обновлены pytest до 9.0.3, Werkzeug до 3.1.9 и python-dotenv до 1.2.2. Образ использует Python 3.12.16 на Alpine 3.24 и обновления безопасности Alpine, включая krb5-libs. pip 26.3 устанавливает зависимости и удаляется в том же слое, поскольку приложению при запуске pip не требуется. Для локальных тестов нужен Python 3.10+.
 
@@ -31,10 +31,6 @@ Linux-раннер GitHub запускает отдельный привилег
 ## Защита веток
 
 В GitHub для `develop` и `main` включены обязательный PR, актуальность относительно базы, успешный `DinD gates` и одно независимое одобрение. Новые коммиты сбрасывают прежнее одобрение. CODEOWNERS в базовой ветке определяет владельцев критических файлов. На первом PR, который сам добавляет этот файл, действует требование независимого review.
-
-Для дополнительного постоянного Registry требуется собственный раннер и `CAMPUS_SELF_HOSTED=true`. Создать environment `campus-registry`, разрешить развертывание только из ветки `main`, запретить bypass и, если поддерживается, добавить независимого required reviewer. Создать environment secrets `REGISTRY_USERNAME` и `REGISTRY_PASSWORD`.
-
-[Rulesets GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) · [GitHub environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
 
 ## Локальный Registry на текущем стенде
 
@@ -65,33 +61,9 @@ curl --fail --user campus-ci \
   https://registry.campus.test:5500/v2/campus/tags/list
 ```
 
-## Раннер публикации для GitHub
+## Постоянная доставка
 
-Registry и Linux x64 self-hosted runner размещаются на одной отдельной ВМ с Docker Engine и Compose v2. Зарегистрировать раннер с меткой `campus-registry`. Пользователю раннера нужен доступ к Docker. Для репозитория с недоверенными авторами ограничьте группу раннеров доверенным workflow `.github/workflows/ci.yml@refs/heads/main`, если это поддерживается. Иначе используйте изолированную временную ВМ для контролируемой демонстрации в закрытом репозитории команды. Ограничение environment защищает секреты публикации. Доступ посторонних workflow к самому self-hosted runner регулируется отдельно.
-
-Подготовить сертификат с SAN `DNS:registry.campus.test` и доверенный CA. Закрытый ключ Registry и файл bcrypt хранить на ВМ. В примере `domain.crt`, `domain.key` и `ca.crt` заранее подготовлены вне репозитория. `htpasswd` входит в пакет `apache2-utils` на Ubuntu и запрашивает пароль интерактивно.
-
-```bash
-sudo install -d -m 0700 /etc/campus-registry/{certs,auth}
-sudo install -m 0644 domain.crt /etc/campus-registry/certs/domain.crt
-sudo install -m 0600 domain.key /etc/campus-registry/certs/domain.key
-sudo htpasswd -B -c /etc/campus-registry/auth/htpasswd campus-ci
-sudo chmod 0600 /etc/campus-registry/auth/htpasswd
-sudo install -d -m 0755 /etc/docker/certs.d/registry.campus.test:5000
-sudo install -m 0644 ca.crt /etc/docker/certs.d/registry.campus.test:5000/ca.crt
-sudo docker compose -f ci/registry/compose.yaml up -d
-```
-
-Команда `htpasswd -c` нужна только при первом создании файла. В Secrets использовать логин `campus-ci` и введённый пароль. Раннер и Registry общаются по отдельной Docker-сети `campus-registry`. Вне сети Registry доступен на loopback ВМ по HTTPS. Для показа списка тегов `curl --user campus-ci` запрашивает пароль интерактивно.
-
-```bash
-curl --fail --user campus-ci \
-  --resolve registry.campus.test:5000:127.0.0.1 \
-  --cacert /etc/docker/certs.d/registry.campus.test:5000/ca.crt \
-  https://registry.campus.test:5000/v2/campus/tags/list
-```
-
-[Документация Distribution](https://distribution.github.io/distribution/about/deploying/)
+[Служба campus-actions, ARM64, подпись, TLS Registry и откат](VM-CD.md).
 
 ## Запуск тех же проверок локально
 
@@ -122,7 +94,7 @@ make ci-verify CI_BASE=feature/lr4-container
 
 ### Как показать блокировку публикации после ошибки
 
-Используйте закрытый временный репозиторий для демонстрации и отдельный Registry со своими учётными данными и отдельным томом. В постоянный Registry публикация предусмотрена только для push в `main`, поэтому проверку положительного и отрицательного случаев нужно провести с одним и тем же типом события и веткой. В рабочем репозитории правила защиты остаются включёнными.
+Используйте закрытый временный репозиторий для демонстрации и отдельный Registry со своими учётными данными и отдельным томом. В постоянный Registry публикация предусмотрена для push в `develop` и `main`, поэтому проверку положительного и отрицательного случаев нужно провести с одним и тем же типом события и веткой. В рабочем репозитории правила защиты остаются включёнными.
 
 1. Перенесите чистый коммит ЛР5 в `main` временного репозитория без изменений workflow. Получите зелёные **DinD gates** и **Publish to local registry**. Запишите SHA, ссылку на запуск и строку с тегом из Registry.
 2. Во временном репозитории измените ожидаемый объём по примеру выше и отправьте следующий коммит в его `main`. Поскольку событие такое же, красный **DinD gates** и `Publish to local registry: skipped` показывают, что запуск публикации остановило условие успешной приёмки. Проверьте отсутствие нового SHA и наличие предыдущего SHA в том же Registry. Сохраните ссылку на запуск, JUnit и вывод Registry без учётных данных.

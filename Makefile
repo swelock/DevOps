@@ -34,7 +34,7 @@ mutation-check:
 postgres-check:
 	$(VENV) -m scripts.check_postgres
 deploy-check:
-	@for script in deploy/scripts/*.sh ci/*.sh scripts/*.sh release/ssh-entrypoint; do bash -n "$$script" || exit 1; done
+	@for script in deploy/scripts/*.sh deploy/runner/*.sh ci/*.sh scripts/*.sh release/ssh-entrypoint; do bash -n "$$script" || exit 1; done
 	@command -v rg >/dev/null
 	@rg -n 'DATABASE_PASSWORD=[^$$<[:space:]]' --glob '*.sh' --glob '*.env*' --glob '*.service' deploy .env.example; test $$? -eq 1
 	@rg -n 'postgres(ql)?://[^:[:space:]]+:[^@[:space:]]+@' --glob '!*.md' --glob '!*.example' .; test $$? -eq 1
