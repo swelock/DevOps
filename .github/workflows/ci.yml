@@ -37,7 +37,9 @@ jobs:
           key: pip-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements*.txt', 'ci/Dockerfile', 'ci/check.sh') }}
 
       - name: Start isolated DinD
-        run: bash ci/dind.sh start
+        run: |
+          mkdir -p reports
+          bash ci/dind.sh start
       - name: Search for secrets in source and new commits
         run: bash ci/dind.sh run secrets "$BASE_SHA"
       - name: Install dependencies
@@ -57,7 +59,7 @@ jobs:
         run: bash ci/dind.sh run monitoring 2>&1 | tee reports/monitoring.log
       - name: Container acceptance (Linux and PostgreSQL)
         shell: bash
-        run: bash ci/dind.sh run containers 2>&1 | tee reports/container-check.log
+        run: bash ci/dind.sh run containers
       - name: Build image with commit SHA
         run: bash ci/dind.sh run build
       - name: Scan built image
