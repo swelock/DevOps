@@ -350,7 +350,7 @@ def create_app(config=None):
 
     @app.get("/version")
     def version():
-        return jsonify(revision=app.config["APP_REVISION"], features=["room_summary"])
+        return jsonify(revision=app.config["APP_REVISION"], features=["room_summary", "room_area"])
 
     def check_database(db):
         for table in (*FIELDS, "users"):
@@ -402,7 +402,8 @@ def create_app(config=None):
     @app.get("/api/rooms/summary")
     def room_summary():
         rows = get_db().execute(
-            "SELECT COUNT(*) AS rooms, COALESCE(SUM(capacity), 0) AS capacity FROM rooms"
+            "SELECT COUNT(*) AS rooms, COALESCE(SUM(capacity), 0) AS capacity, "
+            "COALESCE(SUM(area), 0) AS area_m2 FROM rooms"
         )
         return jsonify(dict(rows.fetchone()))
 

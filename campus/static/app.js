@@ -130,7 +130,13 @@ function render() {
   form();
 }
 async function load() {
-  const entries = await Promise.all(Object.keys(configs).map(async key => [key, await api(`/api/${key}`)]));
+  const [entries, summary] = await Promise.all([
+    Promise.all(Object.keys(configs).map(async key => [key, await api(`/api/${key}`)])),
+    api("/api/rooms/summary")
+  ]);
+  el("total-rooms").textContent = numeric.format(summary.rooms);
+  el("total-capacity").textContent = numeric.format(summary.capacity);
+  el("total-area").textContent = `${numeric.format(summary.area_m2)} м²`;
   data = Object.fromEntries(entries);
   render();
 }

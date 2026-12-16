@@ -9,11 +9,15 @@
   <script defer src="{{ url_for('static', filename='app.js') }}"></script>
 </head>
 <body>
-  <header><span>УНИВЕРСИТЕТ / УЧЁТ ПОМЕЩЕНИЙ</span><p>Учебный проект · ЛР3</p></header>
+  <header><span>УНИВЕРСИТЕТ / УЧЁТ ПОМЕЩЕНИЙ</span><p>Аудиторный фонд</p></header>
   <main>
     <h1>Аудиторный фонд</h1>
     <p>Вы вошли как {{ g.user["username"] }}. <button type="button" id="logout" class="secondary">Выйти</button></p>
-    <p class="intro">Корпуса, подразделения и помещения университета в одном справочнике.</p>
+    <dl id="summary" aria-label="Сводка по всем помещениям" aria-live="polite">
+      <div><dt>Помещения</dt><dd id="total-rooms">—</dd></div>
+      <div><dt>Всего мест</dt><dd id="total-capacity">—</dd></div>
+      <div><dt>Общая площадь</dt><dd id="total-area">—</dd></div>
+    </dl>
     <nav aria-label="Справочники">
       <button type="button" data-resource="rooms" aria-pressed="true">Помещения</button>
       <button type="button" data-resource="buildings" aria-pressed="false">Корпуса</button>
@@ -38,6 +42,6 @@
     </div>
     <p class="note">Объём рассчитывается как площадь × высота. Номер помещения уникален в пределах корпуса.</p>
   </main>
-  <footer>Группа 241-353 · Версия 0.4.0-dev</footer>
+  <footer>Группа 241-353 · Сборка {{ config.APP_REVISION[:12] }}</footer>
 </body>
 </html>

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import http.cookiejar
 import json
+import math
 import os
 import re
 import subprocess  # nosec B404
@@ -94,6 +95,11 @@ def smoke(port, release, credentials, *, mutate=True):
             _, summary = request("/api/rooms/summary")
             require(summary["rooms"] == len(rooms), "Room summary count is incorrect")
             require(summary["capacity"] == sum(r["capacity"] for r in rooms), "Wrong capacity")
+            if "room_area" in version["features"]:
+                require(
+                    math.isclose(summary["area_m2"], math.fsum(r["area"] for r in rooms)),
+                    "Wrong room area",
+                )
     finally:
         try:
             for path in reversed(created):

@@ -15,10 +15,10 @@ def test_version_and_summary_are_tied_to_the_running_app(app, client):
     anonymous = app.test_client()
     assert anonymous.get("/version").json == {
         "revision": "revision-under-test",
-        "features": ["room_summary"],
+        "features": ["room_summary", "room_area"],
     }
     assert anonymous.get("/api/rooms/summary").status_code == 401
-    assert client.get("/api/rooms/summary").json == {"rooms": 0, "capacity": 0}
+    assert client.get("/api/rooms/summary").json == {"rooms": 0, "capacity": 0, "area_m2": 0}
 
 
 def test_smoke_checks_the_real_http_scenario(app, monkeypatch):
