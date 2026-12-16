@@ -64,16 +64,16 @@ jobs:
         run: bash ci/dind.sh run scan-image
 
       - name: Export verified release image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/lr6-8')
         run: bash ci/dind.sh run export
       - name: Upload verified release image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/lr6-8')
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: campus-image-${{ github.sha }}
           path: reports/candidate/
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 30
           compression-level: 0
           overwrite: true
 
