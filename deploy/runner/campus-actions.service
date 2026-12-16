@@ -8,7 +8,7 @@ User=campus-actions
 Group=campus-actions
 WorkingDirectory=/opt/campus-actions
 ExecStart=/opt/campus-actions/runsvc.sh
-Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/libexec/campus-guard
+Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/libexec/campus-guard.sh
 Environment=HOME=/opt/campus-actions
 Environment=DOTNET_SYSTEM_NET_HTTP_SOCKETSHTTPHANDLER_HTTP2SUPPORT=false
 Restart=always

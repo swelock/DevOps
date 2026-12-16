@@ -19,7 +19,7 @@ if [[ ! -x "$runner/config.sh" ]]; then
   chmod +x "$runner/runsvc.sh"
   chown -R campus-actions:campus-actions "$runner"
 fi
-install -m 0755 deploy/runner/guard.sh /usr/local/libexec/campus-guard
+install -m 0755 deploy/runner/guard.sh /usr/local/libexec/campus-guard.sh
 install -m 0755 deploy/runner/receive.sh /usr/local/sbin/campus-receive
 install -m 0644 deploy/runner/campus-actions.service /etc/systemd/system/
 if [[ "${CAMPUS_CONNECT_RETRY:-0}" == 1 ]]; then

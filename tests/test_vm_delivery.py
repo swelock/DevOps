@@ -60,3 +60,11 @@ def test_postgres_image_rejects_sqlite_without_its_runtime(monkeypatch, tmp_path
         database.connect({"DATABASE_ENGINE": "sqlite"})
     with pytest.raises(RuntimeError, match="PostgreSQL"):
         backup._sqlite_source(tmp_path / "test.db")
+
+
+def test_installed_runner_hook_has_a_supported_script_extension():
+    runner = ROOT / "deploy/runner"
+    unit = (runner / "campus-actions.service").read_text()
+    hook = unit.split("ACTIONS_RUNNER_HOOK_JOB_STARTED=", 1)[1].splitlines()[0]
+    assert hook.startswith("/usr/local/libexec/") and hook.endswith(".sh")
+    assert f"install -m 0755 deploy/runner/guard.sh {hook}\n" in (runner / "install.sh").read_text()
