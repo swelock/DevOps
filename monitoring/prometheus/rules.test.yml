@@ -37,3 +37,21 @@ tests:
       - eval_time: 60s
         alertname: CampusScrapeFailed
         exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'up{job="campus",instance="app1:8000"}'
+        values: '1 1 1 1 1'
+      - series: 'campus_ready{job="campus",instance="app1:8000"}'
+        values: '1 stale _ 0 1'
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: CampusReadinessMissing
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: CampusReadinessMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: campus, instance: 'app1:8000'}
+            exp_annotations: {summary: Replica responds but omits database readiness}
+      - eval_time: 45s
+        alertname: CampusReadinessMissing
+        exp_alerts: []

@@ -15,3 +15,10 @@ groups:
           severity: warning
         annotations:
           summary: Campus replica is unreachable
+      - alert: CampusReadinessMissing
+        expr: (up{job="campus"} == 1) unless on(job, instance) campus_ready{job="campus"}
+        for: 15s
+        labels:
+          severity: warning
+        annotations:
+          summary: Replica responds but omits database readiness

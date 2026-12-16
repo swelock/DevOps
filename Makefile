@@ -66,3 +66,7 @@ container-backup:
 PROJECT ?= campus-restored
 container-restore: container-check
 	CONTAINER_ENV=$(CONTAINER_ENV) $(PYTHON) -m scripts.container_backup restore --project $(PROJECT) $(if $(FILE),--file "$(FILE)",)
+
+.PHONY: lab-up lab-down lab-status lab-incident
+lab-up lab-down lab-status lab-incident:
+	bash scripts/lab.sh $(@:lab-%=%)

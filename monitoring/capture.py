@@ -9,6 +9,7 @@ from urllib.request import ProxyHandler, build_opener
 
 QUERIES = {
     "node": 'up{job="node"}',
+    "reporting": 'count(campus_ready{job="campus"})',
     "ready": 'sum(campus_ready{job="campus"})',
     "scrape": 'sum(up{job="campus"})',
     "rooms": 'max(campus_rooms{job="campus"})',
