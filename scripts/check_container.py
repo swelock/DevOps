@@ -433,29 +433,31 @@ def main():
                 "Restore reused original volume",
             )
             print("PASS pg_dump/pg_restore into a different new volume", flush=True)
-            compose("stop", "-t", "25", "app1")
-            stopped = inspect("app1")["State"]
-            require(
-                stopped["ExitCode"] == 0 and not stopped.get("OOMKilled"),
-                "App failed graceful SIGTERM shutdown",
-            )
-            logs = compose("logs", "--no-color", "app1")
-            require(
-                "Handling signal: term" in logs and "Shutting down: Master" in logs,
-                "Gunicorn graceful-shutdown evidence missing",
-            )
-            require({request() for _ in range(12)} == {"app2"}, "Failover failed")
-            print("PASS SIGTERM exit=0 and service survives loss of app1", flush=True)
-            compose("start", "app1")
-            for _ in range(20):
-                if inspect("app1")["State"]["Health"]["Status"] == "healthy":
-                    break
+            for lost, survivor in (("app1", "app2"), ("app2", "app1")):
+                compose("stop", "-t", "25", lost)
+                stopped = inspect(lost)["State"]
+                require(
+                    stopped["ExitCode"] == 0 and not stopped.get("OOMKilled"),
+                    "App failed graceful SIGTERM shutdown",
+                )
+                logs = compose("logs", "--no-color", lost)
+                require(
+                    "Handling signal: term" in logs and "Shutting down: Master" in logs,
+                    "Gunicorn graceful-shutdown evidence missing",
+                )
+                # No client retries: even a single gateway error is a failed release.
+                require({request() for _ in range(12)} == {survivor}, "Failover failed")
+                print(f"PASS SIGTERM exit=0 and service survives loss of {lost}", flush=True)
+                compose("start", lost)
+                wait_for(
+                    "restarted replica health",
+                    lambda name=lost: inspect(name)["State"]["Health"]["Status"] == "healthy",
+                )
+                # Refresh Docker DNS immediately instead of waiting for the cached failure.
+                compose("exec", "-T", "nginx", "nginx", "-s", "reload")
                 time.sleep(1)
-            # Nginx static DNS needs a reload if recreation assigned new backend IPs.
-            compose("exec", "-T", "nginx", "nginx", "-s", "reload")
-            time.sleep(1)
-            require({request() for _ in range(12)} == {"app1", "app2"}, "Recovery failed")
-            print("PASS recovered node joins load balancing", flush=True)
+                require({request() for _ in range(12)} == {"app1", "app2"}, "Recovery failed")
+                print(f"PASS recovered {lost} joins load balancing", flush=True)
             check_database_outage(compose, port)
             print("ALL CONTAINER CHECKS PASSED", flush=True)
         finally:
