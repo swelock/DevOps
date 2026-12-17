@@ -1,0 +1,221 @@
+name: CD
+run-name: Deploy ${{ github.ref_name }} · ${{ github.sha }}
+on:
+  push:
+    branches: [main, develop, 'feature/**', 'hotfix/**', 'release/**']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: cd-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_id || 'current' }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Wait for CI on this commit
+    if: "!github.event.deleted"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      run: ${{ steps.ci.outputs.run }}
+      vm: ${{ steps.target.outputs.vm }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Require a green push run with DinD gates on this branch and SHA
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ci/wait-ci.sh
+      - name: Select deployment target
+        id: target
+        env:
+          VM: ${{ vars.CAMPUS_VM_ENABLED == 'true' && (github.ref_name == 'main' || github.ref_name == 'develop' || github.sha == vars.CAMPUS_BOOTSTRAP_SHA) }}
+        run: echo "vm=$VM" >> "$GITHUB_OUTPUT"
+
+  staging:
+    name: Ubuntu staging / Ansible, SSH and recovery
+    needs: gate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Provision a fresh Ubuntu VM and local TLS registry
+        run: bash ci/staging.sh provision
+      - name: Download verified candidate
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: campus-image-${{ github.sha }}
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.gate.outputs.run }}
+          path: ${{ runner.temp }}/campus/candidate
+      - name: Find a previous successful release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash ci/baseline.sh
+      - name: Publish verified archives via DinD
+        run: bash ci/staging.sh publish
+      - name: Deploy by SSH and compare running versions
+        run: bash ci/staging.sh release
+      - name: Check idempotence and repair file permissions
+        run: bash ci/staging.sh reconcile
+      - name: Roll back and return to the verified candidate
+        run: bash ci/staging.sh rollback
+      - name: Correlate a database outage with logs and alerts, then recover
+        run: bash ci/observe.sh incident
+      - name: Save release and incident evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: staging-${{ github.run_attempt }}
+          path: reports/staging/
+          retention-days: 30
+          if-no-files-found: warn
+
+  arm:
+    name: Build and scan Linux ARM64 in DinD
+    needs: gate
+    if: needs.gate.outputs.vm == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    env:
+      CI_DIND_NAME: campus-arm-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build the native image and reject HIGH or CRITICAL findings
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          export CI_CACHE_DIR="$RUNNER_TEMP/campus-arm"
+          trap 'bash ci/dind.sh stop' EXIT
+          bash ci/dind.sh start
+          bash ci/dind.sh run build
+          bash ci/dind.sh run scan-image
+          bash ci/dind.sh run export
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: campus-arm64-${{ github.sha }}
+          path: reports/candidate/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: trivy-arm64-${{ github.run_attempt }}
+          path: reports/trivy.json
+
+  sign:
+    name: Sign the verified delivery on GitHub
+    needs: [arm, staging]
+    runs-on: ubuntu-24.04
+    environment: campus-vm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: campus-arm64-${{ github.sha }}
+          path: candidate
+      - name: Bind the image hash to the commit and run ID
+        env:
+          KEY: ${{ secrets.CAMPUS_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
+          umask 077
+          key="$RUNNER_TEMP/signing-key"
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s\n' "$KEY" > "$key"
+          hash=$(sha256sum candidate/campus.tar.gz | cut -d' ' -f1)
+          printf '%s %s %s\n' "$GITHUB_SHA" "$hash" "$GITHUB_RUN_ID" > manifest
+          ssh-keygen -Y sign -f "$key" -n campus-cd manifest
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signature-${{ github.sha }}
+          path: |
+            manifest
+            manifest.sig
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  deploy:
+    name: Deploy and verify on campus-app
+    needs: sign
+    runs-on: [self-hosted, Linux, ARM64, campus-delivery]
+    timeout-minutes: 15
+    concurrency:
+      group: campus-vm-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: campus-arm64-${{ github.sha }}
+          path: ${{ runner.temp }}/candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: signature-${{ github.sha }}
+          path: ${{ runner.temp }}/signature
+      - name: Publish to local TLS Registry and deploy via restricted SSH
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" |
+            jq -e --arg sha "$GITHUB_SHA" '.object.sha == $sha'
+          hash=$(sha256sum candidate/campus.tar.gz | cut -d' ' -f1)
+          test "$(cat signature/manifest)" = "$GITHUB_SHA $hash $GITHUB_RUN_ID"
+          {
+            cat signature/manifest
+            base64 -w0 signature/manifest.sig
+            printf '\n'
+            cat candidate/campus.tar.gz
+          } | ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile=/etc/campus-actions/known_hosts \
+              -i /etc/campus-actions/transport campus-delivery@127.0.0.1 | tee delivery.log
+          grep -Fx "HEALTH_OK $GITHUB_SHA" delivery.log
+          curl -fsS http://127.0.0.1:18080/health | jq -e '.database=="ok" and .status=="ok"'
+          curl -fsS http://127.0.0.1:18080/version | jq -e --arg sha "$GITHUB_SHA" '.revision==$sha'
+          echo "### Verified on $RUNNER_NAME" >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^(RELEASE_OK|HEALTH_OK) ' delivery.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove temporary archives
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/candidate/"{campus.tar.gz,sha256sum.txt} "$RUNNER_TEMP/signature/"{manifest,manifest.sig}
+
+  gitflow:
+    name: GitFlow / promote verified commit
+    needs: [gate, staging, deploy]
+    if: >-
+      always() && !cancelled() && needs.gate.result == 'success' &&
+      needs.staging.result == 'success' &&
+      (needs.gate.outputs.vm == 'false' || needs.deploy.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare the next protected PR or tag an accepted release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I ci/gitflow.py promote

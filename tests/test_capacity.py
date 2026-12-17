@@ -68,3 +68,18 @@ def test_old_payload_defaults_to_one_without_mutating_input(client, payload):
     location = response.headers["Location"]
     assert client.put(location, json=dict(payload, capacity=20)).json["capacity"] == 20
     assert client.put(location, json=payload).json["capacity"] == 1
+
+
+def test_summary_tracks_area_after_create_edit_and_delete(client, payload):
+    first = client.post("/api/rooms", json=dict(payload, capacity=10))
+    second = client.post("/api/rooms", json=dict(payload, number="102", area=12.25, capacity=20))
+    assert first.status_code == second.status_code == 201
+    url = "/api/rooms/summary"
+    assert client.get(url).json == {"rooms": 2, "capacity": 30, "area_m2": 52.75}
+    assert (
+        client.put(first.headers["Location"], json=dict(payload, area=14, capacity=12)).status_code
+        == 200
+    )
+    assert client.get(url).json == {"rooms": 2, "capacity": 32, "area_m2": 26.25}
+    assert client.delete(second.headers["Location"]).status_code == 204
+    assert client.get(url).json == {"rooms": 1, "capacity": 12, "area_m2": 14}

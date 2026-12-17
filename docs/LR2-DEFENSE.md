@@ -145,7 +145,7 @@ sudo journalctl -u campus --since '5 minutes ago' -n 60 --no-pager
 
 - HTTP **503 SERVICE UNAVAILABLE**: приложение приняло запрос, но не смогло выполнить его без БД.
 - `campus` остаётся **active (running)**: процесс веб-сервера жив.
-- В журнале есть `Database unavailable`, `psycopg.OperationalError` и ошибка подключения к `172.16.114.20:5432`. Конкретный текст зависит от момента запроса.
+- В новой версии журнал содержит событие `database_unavailable` с результатом 503 и идентификатором запроса. Параметры подключения в журнал не передаются.
 
 Если JSON показывает русские буквы как `\u0411...`, это обычное JSON-кодирование. Смотри прежде всего HTTP-статус.
 
@@ -307,19 +307,19 @@ nc -vz -G 3 172.16.114.20 5432
 В окне **DB** покажи причину:
 
 ```bash
-sudo ufw status numbered
+sudo iptables -vnL CAMPUS_INPUT
 sudo -u postgres psql -Atc 'show listen_addresses;'
 sudo grep -n 'campus_app' /etc/postgresql/16/main/pg_hba.conf
 ```
 
 Правильная картина:
 
-- UFW включён, входящие соединения по умолчанию запрещены.
+- Переход INPUT → CAMPUS_INPUT включён, входящие соединения по умолчанию запрещены.
 - 5432 разрешён только от `172.16.114.10`, нет общего разрешения `5432 ALLOW Anywhere`.
 - PostgreSQL слушает `127.0.0.1,172.16.114.20`.
 - В pg_hba есть `host campus campus_app 172.16.114.10/32 scram-sha-256`.
 
-`/32` — один конкретный IPv4-адрес. UFW ограничивает TCP-доступ, pg_hba отдельно ограничивает допустимые подключения внутри PostgreSQL.
+`/32` — один конкретный IPv4-адрес. iptables ограничивает TCP-доступ, pg_hba отдельно ограничивает допустимые подключения внутри PostgreSQL.
 
 **Что сказать:** «База работает. С сервера приложения TCP-подключение проходит, с моего Mac — нет. Firewall разрешает порт БД только IP сервера приложения. PostgreSQL дополнительно ограничивает доступ через pg_hba».
 
@@ -417,7 +417,7 @@ sudo -u postgres psql -d campus -c '\dp'
 
 ```bash
 pg_lsclusters
-sudo ufw status
+sudo iptables -S CAMPUS_INPUT
 ```
 
 На **APP**:

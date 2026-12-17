@@ -1,0 +1,63 @@
+name: Infrastructure
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Isolated Campus environment
+        required: true
+        type: choice
+        options: [staging, demo]
+      provision_only:
+        description: Prepare the host before the first image is published
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  apply:
+    if: vars.CAMPUS_SELF_HOSTED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, campus-registry]
+    environment: infra-${{ inputs.target }}
+    timeout-minutes: 30
+    concurrency:
+      group: campus-${{ inputs.target }}-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Apply Ansible on the selected Linux host
+        working-directory: infra
+        env:
+          TARGET: ${{ inputs.target }}
+          PROVISION_ONLY: ${{ inputs.provision_only }}
+          INFRA_HOST: ${{ vars.INFRA_HOST }}
+          INFRA_SSH_SOURCE: ${{ vars.INFRA_SSH_SOURCE }}
+          INFRA_REGISTRY_IP: ${{ vars.INFRA_REGISTRY_IP }}
+          INFRA_SSH_PORT: ${{ vars.INFRA_SSH_PORT || '22' }}
+          INFRA_KEY: ${{ secrets.INFRA_SSH_KEY }}
+          INFRA_KNOWN_HOSTS: ${{ secrets.INFRA_KNOWN_HOSTS }}
+          INFRA_VAULT_PASSWORD: ${{ secrets.INFRA_VAULT_PASSWORD }}
+          INFRA_VAULT_YAML: ${{ secrets.INFRA_VAULT_YAML }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$INFRA_HOST" && test -n "$INFRA_SSH_SOURCE" && test -n "$INFRA_REGISTRY_IP"
+          test -n "$INFRA_KEY" && test -n "$INFRA_KNOWN_HOSTS" && test -n "$INFRA_VAULT_PASSWORD"
+          [[ "$INFRA_VAULT_YAML" == \$ANSIBLE_VAULT* ]]
+          umask 077
+          isolated="$(mktemp -d)"
+          trap 'rm -rf -- "$isolated"' EXIT
+          printf '%s\n' "$INFRA_KEY" > "$isolated/key"
+          printf '%s\n' "$INFRA_KNOWN_HOSTS" > "$isolated/known_hosts"
+          printf '%s\n' "$INFRA_VAULT_PASSWORD" > "$isolated/vault-password"
+          printf '%s\n' "$INFRA_VAULT_YAML" > "$isolated/vault.yml"
+          python3 -m venv "$isolated/venv"
+          "$isolated/venv/bin/python" -m pip install ansible-core==2.19.11
+          export ANSIBLE_COLLECTIONS_PATH="$isolated/collections"
+          "$isolated/venv/bin/ansible-galaxy" collection install -r requirements.yml
+          python3 -c 'import json, os; e=os.environ; print(json.dumps(dict(ansible_host=e["INFRA_HOST"], ansible_port=int(e["INFRA_SSH_PORT"]), campus_ssh_port=int(e["INFRA_SSH_PORT"]), campus_ssh_source=e["INFRA_SSH_SOURCE"], campus_registry_ip=e["INFRA_REGISTRY_IP"], campus_provision_only=e["PROVISION_ONLY"]=="true")))' > "$isolated/runtime.json"
+          "$isolated/venv/bin/ansible-playbook" -i inventory/hosts.yml site.yml --limit "$TARGET" \
+            --private-key "$isolated/key" --vault-password-file "$isolated/vault-password" \
+            --ssh-common-args "-o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$isolated/known_hosts" \
+            -e "@$isolated/vault.yml" -e "@$isolated/runtime.json"

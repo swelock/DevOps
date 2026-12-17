@@ -1,0 +1,13 @@
+[Unit]
+Description=Campus certified release
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=true
+ExecStart=/usr/bin/python3 -I /opt/campus-release/release.py start
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

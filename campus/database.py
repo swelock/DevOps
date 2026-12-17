@@ -1,7 +1,11 @@
 """Небольшой адаптер SQLite/PostgreSQL без ORM."""
 
-import sqlite3
 from contextlib import contextmanager
+
+try:
+    import sqlite3
+except ImportError:  # PostgreSQL-only container omits the SQLite extension.
+    sqlite3 = None
 
 try:
     import psycopg
@@ -36,9 +40,11 @@ class Database:
         self.connection.close()
 
 
-def connect(config):
+def connect(config, *, statement_timeout_ms=None):
     engine = config["DATABASE_ENGINE"]
     if engine == "sqlite":
+        if sqlite3 is None:
+            raise RuntimeError("В контейнере поддерживается только PostgreSQL")
         connection = sqlite3.connect(config["DATABASE_PATH"], timeout=5)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
@@ -64,12 +70,17 @@ def connect(config):
         password=config["DATABASE_PASSWORD"],
         connect_timeout=3,
         row_factory=dict_row,
+        **(
+            {"options": f"-c statement_timeout={statement_timeout_ms}"}
+            if statement_timeout_ms
+            else {}
+        ),
     )
     return Database(connection, engine)
 
 
-INTEGRITY_ERRORS = [sqlite3.IntegrityError]
-DATABASE_ERRORS = [sqlite3.DatabaseError]
+INTEGRITY_ERRORS = [sqlite3.IntegrityError] if sqlite3 else []
+DATABASE_ERRORS = [sqlite3.DatabaseError] if sqlite3 else []
 if psycopg is not None:
     INTEGRITY_ERRORS.append(psycopg.IntegrityError)
     DATABASE_ERRORS.append(psycopg.DatabaseError)

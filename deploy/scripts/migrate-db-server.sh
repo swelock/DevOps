@@ -48,14 +48,6 @@ sudo -u postgres env \
   PGOPTIONS='-c role=campus_owner' \
   "${VENV_DIR}/bin/python" -m scripts.manage migrate
 
-sudo -u postgres psql --set=ON_ERROR_STOP=on --dbname=campus <<'SQL'
-GRANT USAGE ON SCHEMA public TO campus_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO campus_app;
-GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO campus_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE campus_owner IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO campus_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE campus_owner IN SCHEMA public
-  GRANT USAGE ON SEQUENCES TO campus_app;
-SQL
+sudo -u postgres psql --set=ON_ERROR_STOP=on --dbname=campus <"${SCRIPT_DIR}/../postgresql/permissions.sql"
 
 echo "Миграции БД применены; campus_app сохраняет только доступ к данным."

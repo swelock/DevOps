@@ -1,0 +1,13 @@
+# Fill a copy outside the checkout; encrypt it with ansible-vault before sharing.
+campus_deploy_public_key: ""
+campus_registry_ca: ""
+campus_registry_read_user: ""
+campus_registry_read_password: ""
+campus_secret_key: ""
+campus_postgres_password: ""
+campus_database_password: ""
+campus_smoke_username: campus-healthcheck
+campus_smoke_password: ""
+campus_grafana_password: ""
+campus_seed_sha: ""
+campus_seed_digest: ""

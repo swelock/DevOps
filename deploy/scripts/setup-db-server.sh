@@ -34,7 +34,8 @@ if [[ ! ${DB_PASSWORD} =~ ^[A-Za-z0-9_-]{16,128}$ ]]; then
 fi
 
 apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql ufw
+DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql iptables
+bash "${SCRIPT_DIR}/firewall.sh" db "${APP_SERVER_IP}" "${ADMIN_CIDR}"
 
 PG_VERSION=$(pg_lsclusters --no-header | awk 'NR == 1 {print $1}')
 PG_CONFIG_DIR="/etc/postgresql/${PG_VERSION}/main"
@@ -72,21 +73,8 @@ SET ROLE campus_owner;
 \i '${SCHEMA_TMP}'
 RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-GRANT USAGE ON SCHEMA public TO campus_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO campus_app;
-GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO campus_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE campus_owner IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO campus_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE campus_owner IN SCHEMA public
-  GRANT USAGE ON SEQUENCES TO campus_app;
 SQL
 
 bash "${SCRIPT_DIR}/migrate-db-server.sh"
-
-ufw default deny incoming
-ufw default allow outgoing
-ufw allow from "${ADMIN_CIDR}" to any port 22 proto tcp comment 'SSH administration'
-ufw allow from "${APP_SERVER_IP}" to any port 5432 proto tcp comment 'PostgreSQL from app'
-ufw --force enable
 
 echo "Сервер БД настроен. Используйте тот же пароль при настройке сервера приложения."

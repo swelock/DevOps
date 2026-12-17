@@ -1,0 +1,24 @@
+[Unit]
+Description=Local HTTPS connection retries for GitHub Actions
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/campus-connect.py
+Restart=on-failure
+RestartSec=3
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16
+MemoryMax=96M
+TasksMax=24
+LimitNOFILE=256
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,37 @@
+[Unit]
+Description=GitHub Actions ARM64 delivery runner for swelock/DevOps
+After=network-online.target docker.service ssh.service
+Wants=network-online.target
+
+[Service]
+User=campus-actions
+Group=campus-actions
+WorkingDirectory=/opt/campus-actions
+ExecStart=/opt/campus-actions/runsvc.sh
+Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/libexec/campus-guard.sh
+Environment=HOME=/opt/campus-actions
+Environment=DOTNET_SYSTEM_NET_HTTP_SOCKETSHTTPHANDLER_HTTP2SUPPORT=false
+Restart=always
+RestartSec=10
+TimeoutStopSec=90
+KillMode=mixed
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/campus-actions
+InaccessiblePaths=-/run/docker.sock -/run/containerd -/opt/campus-release -/etc/campus -/etc/campus-registry -/var/lib/campus-bootstrap
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fc00::/7 fe80::/10
+MemoryMax=600M
+TasksMax=120
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

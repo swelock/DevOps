@@ -1,0 +1,4 @@
+campus_project: campus-demo
+campus_port: 28080
+campus_grafana_port: 23000
+campus_prometheus_port: 29090

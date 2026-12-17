@@ -15,8 +15,14 @@ elif [[ ${ROLE} == db ]]; then
   systemctl is-active postgresql
   ss -lntp '( sport = :5432 )'
   sudo -u postgres psql --dbname=campus --command='\dt+'
-  ufw status verbose
 else
   echo "Использование: $0 app|db" >&2
   exit 1
 fi
+
+systemctl is-enabled campus-firewall
+systemctl is-active campus-firewall
+for tool in iptables ip6tables; do
+  "$tool" -C INPUT -j CAMPUS_INPUT
+  "$tool" -S CAMPUS_INPUT
+done

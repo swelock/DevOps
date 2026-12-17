@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: Campus dashboard
+    type: file
+    folder: Campus
+    options:
+      path: /var/lib/campus-dashboards

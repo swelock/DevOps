@@ -6,13 +6,17 @@ import os
 import secrets
 from datetime import timedelta
 from pathlib import Path
+from time import perf_counter
+from uuid import uuid4
 
 import click
-from flask import Flask, g, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, Response, g, jsonify, redirect, render_template, request, session, url_for
+from flask.logging import default_handler
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from campus.database import DATABASE_ERRORS, INTEGRITY_ERRORS, connect
+from campus.observability import DatabaseProbe, RequestMetrics, log_event
 
 ROOT = Path(__file__).resolve().parent.parent
 DUMMY_PASSWORD_HASH = generate_password_hash(secrets.token_urlsafe(32), method="pbkdf2:sha256")
@@ -92,6 +96,9 @@ def create_app(config=None):
         DATABASE_NAME=os.environ.get("DATABASE_NAME", ""),
         DATABASE_USER=os.environ.get("DATABASE_USER", ""),
         DATABASE_PASSWORD=os.environ.get("DATABASE_PASSWORD", ""),
+        DATABASE_BACKGROUND_PROBE=os.environ.get("DATABASE_BACKGROUND_PROBE") == "1",
+        INSTANCE_ID=os.environ.get("INSTANCE_ID", "local"),
+        APP_REVISION=os.environ.get("APP_REVISION", "development"),
         MAX_CONTENT_LENGTH=16 * 1024,
         SECRET_KEY=os.environ.get("SECRET_KEY", ""),
         SESSION_COOKIE_HTTPONLY=True,
@@ -109,6 +116,21 @@ def create_app(config=None):
     ):
         raise ValueError("Задайте SECRET_KEY длиной не менее 32 символов в окружении или .env")
     app.logger.setLevel(logging.INFO)
+    default_handler.setFormatter(logging.Formatter("%(message)s"))
+    metrics = RequestMetrics()
+
+    def event(level, kind, result):
+        operation = request.url_rule.rule if request.url_rule else "unmatched"
+        log_event(
+            app.logger, level, kind, g.request_id, operation, result, app.config["INSTANCE_ID"]
+        )
+
+    # The 500 response is logged below using fixed metadata. Flask's default
+    # exception message/traceback may contain SQL values or request data.
+    def log_exception(exc_info):
+        event(logging.ERROR, "internal_error", type(exc_info[1]).__name__)
+
+    app.log_exception = log_exception
     if app.config["DATABASE_ENGINE"] == "sqlite":
         path = Path(app.config["DATABASE_PATH"])
         if not path.is_absolute():
@@ -154,8 +176,36 @@ def create_app(config=None):
             )
         click.echo("Пользователь создан.")
 
+    @app.cli.command("sync-smoke-user")
+    def sync_smoke_user():
+        """Provision the configured staging smoke account from a private stdin."""
+        import json
+        import sys
+
+        credentials = json.load(sys.stdin)
+        username, password = credentials["username"], credentials["password"]
+        if not 1 <= len(username.strip()) <= 100 or not 10 <= len(password) <= 128:
+            raise click.ClickException("Некорректные данные проверочной учётной записи.")
+        db = get_db()
+        current = db.execute(
+            "SELECT password_hash FROM users WHERE username = ?", (username,)
+        ).fetchone()
+        if current and check_password_hash(current["password_hash"], password):
+            return
+        password_hash = generate_password_hash(password, method="pbkdf2:sha256")
+        with db.transaction():
+            db.execute(
+                "INSERT INTO users (username, password_hash) VALUES (?, ?) "
+                "ON CONFLICT (username) DO UPDATE SET password_hash = excluded.password_hash",
+                (username, password_hash),
+            )
+
     @app.before_request
     def protect_requests():
+        g.request_id = uuid4().hex
+        g.started = perf_counter()
+        if request.endpoint in ("metrics_endpoint", "health", "version"):
+            return None
         if request.endpoint is None or request.endpoint == "static":
             return None
         g.user = None
@@ -165,7 +215,7 @@ def create_app(config=None):
                 .execute("SELECT id, username FROM users WHERE id = ?", (session["user_id"],))
                 .fetchone()
             )
-        if request.endpoint in ("index", "collection") and g.user is None:
+        if request.endpoint in ("index", "collection", "room_summary") and g.user is None:
             if request.endpoint == "index":
                 return redirect(url_for("login"))
             raise APIError("Сначала войдите в систему.", 401)
@@ -190,13 +240,13 @@ def create_app(config=None):
         # Проверка фиктивного хеша сохраняет одинаковый путь для неизвестного логина.
         password_hash = user["password_hash"] if user else app.config["DUMMY_PASSWORD_HASH"]
         if not check_password_hash(password_hash, password) or user is None:
-            app.logger.warning("Login failed")
+            event(logging.WARNING, "login", "denied")
             raise APIError("Неверный логин или пароль.", 401)
         session.clear()
         session["user_id"] = user["id"]
         session.permanent = True
         csrf_token()
-        app.logger.info("Login succeeded user_id=%s", user["id"])
+        event(logging.INFO, "login", "accepted")
         return {"id": user["id"], "username": user["username"]}
 
     app.config["DUMMY_PASSWORD_HASH"] = DUMMY_PASSWORD_HASH
@@ -227,13 +277,20 @@ def create_app(config=None):
 
     @app.post("/api/auth/logout")
     def auth_logout():
-        app.logger.info("Logout user_id=%s", session.get("user_id"))
+        event(logging.INFO, "logout", "accepted")
         session.clear()
         return "", 204
 
     @app.after_request
     def log_response(response):
-        app.logger.info("HTTP %s %s status=%s", request.method, request.path, response.status_code)
+        response.headers["X-Instance-ID"] = app.config["INSTANCE_ID"]
+        response.headers["X-Request-ID"] = g.request_id
+        if request.endpoint != "metrics_endpoint":
+            route = request.url_rule.rule if request.url_rule else "unmatched"
+            duration = perf_counter() - g.started
+            metrics.observe(route, response.status_code, duration)
+            level = logging.ERROR if response.status_code >= 500 else logging.INFO
+            event(level, "http_response", response.status_code)
         if request.endpoint in (
             "index",
             "login",
@@ -241,6 +298,7 @@ def create_app(config=None):
             "auth_login",
             "auth_logout",
             "collection",
+            "room_summary",
         ):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -277,8 +335,8 @@ def create_app(config=None):
             text = "Данные нарушают ограничения базы данных."
         return jsonify(error=text), 409
 
-    def database_error(error):
-        app.logger.exception("Database unavailable")
+    def database_error(_error):
+        event(logging.ERROR, "database_unavailable", 503)
         return jsonify(error="База данных недоступна. Повторите запрос позже."), 503
 
     for error_class in INTEGRITY_ERRORS:
@@ -290,12 +348,64 @@ def create_app(config=None):
     def index():
         return render_template("index.html")
 
-    @app.get("/health")
-    def health():
+    @app.get("/version")
+    def version():
+        return jsonify(revision=app.config["APP_REVISION"], features=["room_summary", "room_area"])
+
+    def check_database(db):
         for table in (*FIELDS, "users"):
             # Имена из FIELDS, значения параметризованы.
-            get_db().execute(f"SELECT id FROM {table} LIMIT 1").fetchone()  # nosec B608
+            db.execute(f"SELECT id FROM {table} LIMIT 1").fetchone()  # nosec B608
+
+    def room_count(db):
+        return db.execute("SELECT COUNT(*) AS count FROM rooms").fetchone()["count"]
+
+    def sample_postgres():
+        from contextlib import closing
+
+        try:
+            with closing(connect(app.config, statement_timeout_ms=2000)) as db:
+                check_database(db)
+                return room_count(db)
+        except (RuntimeError, *DATABASE_ERRORS):
+            return None
+
+    postgres_probe = (
+        DatabaseProbe(sample_postgres)
+        if app.config["DATABASE_ENGINE"] == "postgresql" and app.config["DATABASE_BACKGROUND_PROBE"]
+        else None
+    )
+
+    @app.get("/health")
+    def health():
+        if postgres_probe is None:
+            check_database(get_db())
+        elif postgres_probe.snapshot() is None:
+            return database_error(None)
         return jsonify(status="ok", database="ok")
+
+    @app.get("/metrics")
+    def metrics_endpoint():
+        if postgres_probe is not None:
+            rooms = postgres_probe.snapshot()
+        else:
+            try:
+                db = get_db()
+                check_database(db)
+                rooms = room_count(db)
+            except tuple(DATABASE_ERRORS):
+                rooms = None
+        return Response(
+            metrics.expose(rooms is not None, rooms), content_type="text/plain; version=0.0.4"
+        )
+
+    @app.get("/api/rooms/summary")
+    def room_summary():
+        rows = get_db().execute(
+            "SELECT COUNT(*) AS rooms, COALESCE(SUM(capacity), 0) AS capacity, "
+            "COALESCE(SUM(area), 0) AS area_m2 FROM rooms"
+        )
+        return jsonify(dict(rows.fetchone()))
 
     @app.route("/api/<resource>", methods=["GET", "POST"])
     @app.route("/api/<resource>/<int:item_id>", methods=["GET", "PUT", "DELETE"])

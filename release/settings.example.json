@@ -1,0 +1,5 @@
+{
+  "project": "campus-staging",
+  "registry": "registry.campus.test:5000",
+  "port": 18080
+}

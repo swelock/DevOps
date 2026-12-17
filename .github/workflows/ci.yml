@@ -1,0 +1,100 @@
+name: CI
+on:
+  push:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_id || 'current' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  verify:
+    name: DinD gates
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CI_DIND_NAME: campus-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set DinD cache directory
+        run: printf 'CI_CACHE_DIR=%s/campus-ci\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - name: Cache Python downloads
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/campus-ci/pip
+          key: pip-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('requirements*.txt', 'ci/Dockerfile', 'ci/check.sh') }}
+
+      - name: Start isolated DinD
+        run: |
+          mkdir -p reports
+          bash ci/dind.sh start
+      - name: Validate GitFlow destination in DinD
+        if: github.event_name == 'pull_request'
+        run: bash ci/dind.sh run route "$GITHUB_HEAD_REF" "$GITHUB_BASE_REF"
+      - name: Search for secrets in source and new commits
+        run: bash ci/dind.sh run secrets "$BASE_SHA"
+      - name: Install dependencies
+        run: bash ci/dind.sh run setup
+      - name: Style
+        run: bash ci/dind.sh run style
+      - name: Tests and mutation checks
+        run: bash ci/dind.sh run tests
+      - name: Migrations
+        run: bash ci/dind.sh run migrations
+      - name: Backup and restore
+        run: bash ci/dind.sh run backup
+      - name: Security and dependency audit
+        run: bash ci/dind.sh run security
+      - name: Validate monitoring and alert regression tests
+        shell: bash
+        run: bash ci/dind.sh run monitoring 2>&1 | tee reports/monitoring.log
+      - name: Container acceptance (Linux and PostgreSQL)
+        shell: bash
+        run: bash ci/dind.sh run containers
+      - name: Build image with commit SHA
+        run: bash ci/dind.sh run build
+      - name: Scan built image
+        run: bash ci/dind.sh run scan-image
+
+      - name: Export verified release image
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/hotfix/'))
+        run: bash ci/dind.sh run export
+      - name: Upload verified release image
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/hotfix/'))
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: campus-image-${{ github.sha }}
+          path: reports/candidate/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+          overwrite: true
+
+      - name: Upload test and analyzer reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: reports-${{ github.run_attempt }}
+          path: |
+            reports/*.xml
+            reports/*.json
+            reports/*.log
+            reports/htmlcov/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Remove isolated DinD
+        if: always()
+        run: bash ci/dind.sh stop

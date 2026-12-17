@@ -19,9 +19,9 @@ pluggy==1.6.0
 psycopg==3.2.10
 psycopg-binary==3.2.10
 Pygments==2.21.0
-pytest==8.4.2
+pytest==9.0.3
 pytest-cov==6.2.1
-python-dotenv==1.2.1
+python-dotenv==1.2.2
 PyYAML==6.0.3
 rich==15.0.0
 ruff==0.16.8
@@ -29,6 +29,6 @@ SQLAlchemy==2.0.43
 stevedore==5.5.0
 tomli==2.4.1
 typing_extensions==4.16.0
-Werkzeug==3.1.8
+Werkzeug==3.1.9
 zipp==3.23.1
 greenlet==3.2.4

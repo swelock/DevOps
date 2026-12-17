@@ -18,3 +18,6 @@ deploy/secrets/
 *.pem
 reports/
 backups/
+.env.container
+infra/vault*.yml
+!infra/vault.example.yml
